@@ -281,7 +281,7 @@ Resolution order for a block:
 5. the global standard task from `[default_issue]`
 
 - **Folder to project.** The folder under a `repo_roots` entry is compared with the YouTrack project **names**. Case, `-`, `_` and spaces are ignored. The project is used only when exactly one matches; otherwise the global task applies. Matching runs locally against a cached project list, so no folder name leaves the machine. `ticktack review` refreshes the list; `ticktack doctor` shows its age. Run `ticktack review` after creating or renaming a YouTrack project.
-- **Creating the task.** A standard task is found by the marker `[ticktack:default-issue]` in its description, and only when you reported it. If it is missing, `ticktack sync` asks once for all projects at once: `Create standard task in: A, B, C — continue? [y/N]`. Until the task exists, review shows it as `<PROJECT>:default` and nothing is booked on it.
+- **Creating the task.** A standard task is found by the marker `[ticktack:default-issue]` in its description, and only when you reported it. A task ticktack already knows is also looked up directly, so a search that does not list it yet does not lead to a second one. If it is missing, `ticktack sync` asks once for all projects at once: `Create standard task in: A, B, C — continue? [y/N]`. Until the task exists, review shows it as `<PROJECT>:default` and nothing is booked on it.
 - **Auto mode.** `ticktack auto` creates a missing task only for a project you confirmed before. Other time stays unbooked and the digest says why.
 - **Booking.** Standard task time follows the usual rules: reviewed first, booked once per issue, day and type.
 

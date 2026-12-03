@@ -39,6 +39,10 @@ func (p *provisioningSink) FindIssueByMarker(_ context.Context, project, _ strin
 	return key, ok, nil
 }
 
+func (p *provisioningSink) IssueHasMarker(context.Context, string, string) (bool, error) {
+	return false, nil
+}
+
 func (p *provisioningSink) CreateIssue(_ context.Context, project, summary, description string) (string, error) {
 	if err := p.createErrs[project]; err != nil {
 		return "", err

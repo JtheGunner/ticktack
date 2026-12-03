@@ -26,9 +26,13 @@ type fakeProvisioner struct {
 	// findErrs and createErrs fail the call for one project.
 	findErrs   map[string]error
 	createErrs map[string]error
-	nextKeys   map[string]string
-	lastDesc   string
-	lastSum    string
+	// byKey holds the issues a direct lookup confirms as a standard task,
+	// whether or not the search above already knows them.
+	byKey    map[string]bool
+	hasErrs  map[string]error
+	nextKeys map[string]string
+	lastDesc string
+	lastSum  string
 }
 
 func (f *fakeProvisioner) Projects(context.Context) ([]sink.ProjectRef, error) { return nil, nil }
@@ -42,6 +46,16 @@ func (f *fakeProvisioner) FindIssueByMarker(_ context.Context, project, marker s
 	}
 	key, ok := f.issues[project]
 	return key, ok, nil
+}
+
+func (f *fakeProvisioner) IssueHasMarker(_ context.Context, key, marker string) (bool, error) {
+	if err := f.hasErrs[key]; err != nil {
+		return false, err
+	}
+	if marker != DefaultIssueMarker {
+		return false, errors.New("unexpected marker " + marker)
+	}
+	return f.byKey[key], nil
 }
 
 func (f *fakeProvisioner) CreateIssue(_ context.Context, project, summary, description string) (string, error) {
@@ -510,5 +524,66 @@ func TestProvisionCancelledContextEndsTheRun(t *testing.T) {
 	}
 	if len(report.Failed) != 0 {
 		t.Errorf("a cancelled run reported a failed project: %+v", report.Failed)
+	}
+}
+
+func TestProvisionTrustsStoredTaskTheSearchDoesNotFindYet(t *testing.T) {
+	tests := []struct {
+		name        string
+		ticket      string
+		prov        *fakeProvisioner
+		wantTickets []string
+		wantCreated []string
+		wantFailed  []string
+	}{
+		{
+			name:        "stored task still exists",
+			ticket:      "TICKT:default",
+			prov:        &fakeProvisioner{byKey: map[string]bool{"TICKT-7": true}},
+			wantTickets: []string{"TICKT-7"},
+		},
+		{
+			name:        "item already carries the stored key",
+			ticket:      "TICKT-7",
+			prov:        &fakeProvisioner{byKey: map[string]bool{"TICKT-7": true}},
+			wantTickets: []string{"TICKT-7"},
+		},
+		{
+			name:        "stored task is gone",
+			ticket:      "TICKT-7",
+			prov:        &fakeProvisioner{nextKeys: map[string]string{"TICKT": "TICKT-8"}},
+			wantTickets: []string{"TICKT-8"},
+			wantCreated: []string{"TICKT"},
+		},
+		{
+			name:       "direct lookup fails",
+			ticket:     "TICKT-7",
+			prov:       &fakeProvisioner{hasErrs: map[string]error{"TICKT-7": errors.New("boom")}},
+			wantFailed: []string{"TICKT"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			st := provisionStore(t)
+			ctx := context.Background()
+			if err := st.SetDefaultTask(ctx, "TICKT", "TICKT-7"); err != nil {
+				t.Fatal(err)
+			}
+			var asked [][]string
+
+			got, report, err := Provision(ctx, []sessionizer.DayItem{item(tt.ticket, 60)}, tt.prov, st, provisionOpts(answer(true, &asked)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(tickets(got), tt.wantTickets) {
+				t.Errorf("tickets = %v, want %v", tickets(got), tt.wantTickets)
+			}
+			if !reflect.DeepEqual(tt.prov.created, tt.wantCreated) {
+				t.Errorf("created = %v, want %v", tt.prov.created, tt.wantCreated)
+			}
+			if !reflect.DeepEqual(report.FailedProjects, tt.wantFailed) {
+				t.Errorf("failed projects = %v, want %v", report.FailedProjects, tt.wantFailed)
+			}
+		})
 	}
 }

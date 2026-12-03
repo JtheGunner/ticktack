@@ -28,6 +28,10 @@ func (fakeProjectSource) FindIssueByMarker(context.Context, string, string) (str
 	return "", false, errors.New("not used")
 }
 
+func (fakeProjectSource) IssueHasMarker(context.Context, string, string) (bool, error) {
+	return false, errors.New("not used")
+}
+
 func (fakeProjectSource) CreateIssue(context.Context, string, string, string) (string, error) {
 	return "", errors.New("not used")
 }

@@ -25,6 +25,10 @@ func (fakeProvisioner) FindIssueByMarker(context.Context, string, string) (strin
 	return "", false, errors.New("not used")
 }
 
+func (fakeProvisioner) IssueHasMarker(context.Context, string, string) (bool, error) {
+	return false, errors.New("not used")
+}
+
 func (fakeProvisioner) CreateIssue(context.Context, string, string, string) (string, error) {
 	return "", errors.New("not used")
 }

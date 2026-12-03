@@ -38,6 +38,11 @@ type TaskProvisioner interface {
 	// FindIssueByMarker returns the issue of project whose description
 	// contains marker verbatim.
 	FindIssueByMarker(ctx context.Context, project, marker string) (key string, found bool, err error)
+	// IssueHasMarker reports whether the issue key still exists as an issue of
+	// the user the sink acts for whose description contains marker. It looks
+	// the issue up by its key, so it also knows an issue FindIssueByMarker does
+	// not find yet. A missing issue is false with a nil error.
+	IssueHasMarker(ctx context.Context, key, marker string) (bool, error)
 	// CreateIssue creates an issue in project, assigned to the user the sink
 	// acts for, and returns its readable key.
 	CreateIssue(ctx context.Context, project, summary, description string) (key string, err error)
