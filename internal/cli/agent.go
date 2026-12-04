@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -86,7 +87,18 @@ func runAgent(cmd *cobra.Command, interval time.Duration) error {
 		if statusErr != nil {
 			logger.Printf("title probe status disabled: %v", statusErr)
 		}
-		if titleCollector := newTitleCollector(cfg, title.NewSource(), pausePath, titleStatusPath, interval, logger.Printf); titleCollector != nil {
+		var notice *titleNotice
+		if noticePath, noticeErr := paths.TitleNoticePath(); noticeErr != nil {
+			logger.Printf("title permission notice disabled: %v", noticeErr)
+		} else {
+			notice = &titleNotice{
+				NoticePath: noticePath,
+				Identity:   identityAtStart(os.Executable),
+				Notify:     pointToTitlePermission(runtime.GOOS, runCommand, logger.Printf),
+				Logf:       logger.Printf,
+			}
+		}
+		if titleCollector := newTitleCollector(cfg, title.NewSource(), pausePath, titleStatusPath, interval, notice, logger.Printf); titleCollector != nil {
 			jobs = append(jobs, collectorJob(titleCollector, sink, logger.Printf))
 		}
 		jobs = append(jobs, newRetentionJob(loadRetentionConfig, st, acquireBookingLock, retentionInterval, func() time.Time { return time.Now().Round(0) }, logger.Printf))
@@ -127,12 +139,7 @@ func newAgentLogger(logPath string) *logfile.Logger {
 // so that an upgraded binary can be told apart from the one the agent runs. It
 // is best effort: a failure is logged and never stops the agent.
 func recordAgentIdentity(statePath string, executable func() (string, error), logf func(format string, args ...any)) {
-	path, err := executable()
-	if err != nil {
-		logf("agent binary not recorded: %v", err)
-		return
-	}
-	id, err := agentstate.Of(path)
+	id, err := runningIdentity(executable)
 	if err != nil {
 		logf("agent binary not recorded: %v", err)
 		return
@@ -140,6 +147,22 @@ func recordAgentIdentity(statePath string, executable func() (string, error), lo
 	if err := agentstate.Write(statePath, id); err != nil {
 		logf("agent binary not recorded: %v", err)
 	}
+}
+
+// runningIdentity returns the identity of the binary that executable names.
+func runningIdentity(executable func() (string, error)) (agentstate.Identity, error) {
+	path, err := executable()
+	if err != nil {
+		return agentstate.Identity{}, err
+	}
+	return agentstate.Of(path)
+}
+
+// identityAtStart reads the identity of the running binary now and returns it
+// on every call: after an upgrade the same path leads to the new binary.
+func identityAtStart(executable func() (string, error)) func() (agentstate.Identity, error) {
+	id, err := runningIdentity(executable)
+	return func() (agentstate.Identity, error) { return id, err }
 }
 
 // newPresenceAgent builds the production presence agent. It stores nothing
@@ -191,13 +214,19 @@ func loadAgentConfig(logf func(format string, args ...any)) (config.Config, bool
 // agent.
 // The collector records the outcome of each title read in the status file at
 // statusPath, which `ticktack doctor` reads; an empty path records nothing.
-func newTitleCollector(cfg config.Config, source title.Source, pausePath, statusPath string, interval time.Duration, logf func(format string, args ...any)) *title.Collector {
+// A non-nil notice sees every recorded outcome and points the user to a denied
+// permission.
+func newTitleCollector(cfg config.Config, source title.Source, pausePath, statusPath string, interval time.Duration, notice *titleNotice, logf func(format string, args ...any)) *title.Collector {
 	if !cfg.TitleHint.Enabled {
 		return nil
 	}
 	var status title.StatusRecorder
 	if statusPath != "" {
 		status = &title.StatusFile{Path: statusPath}
+		if notice != nil {
+			notice.Next = status
+			status = notice
+		}
 	}
 	return &title.Collector{
 		Status:        status,

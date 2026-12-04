@@ -90,7 +90,7 @@ func TestNewTitleCollectorIsOffUnlessEnabled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c := newTitleCollector(cfg, &title.Fake{}, "", "", time.Second, nil); c != nil {
+	if c := newTitleCollector(cfg, &title.Fake{}, "", "", time.Second, nil, nil); c != nil {
 		t.Fatal("collector must not exist while the feature is disabled")
 	}
 }
@@ -102,7 +102,7 @@ func TestNewTitleCollectorHonoursPauseFlag(t *testing.T) {
 	src.Push("com.jetbrains.goland", "proj – main.go")
 	src.Push("com.jetbrains.goland", "proj – main.go")
 	sink := &titleRecorder{}
-	c := newTitleCollector(cfg, src, pausePath, "", time.Second, nil)
+	c := newTitleCollector(cfg, src, pausePath, "", time.Second, nil, nil)
 	if c == nil {
 		t.Fatal("collector expected")
 	}
@@ -127,7 +127,7 @@ func TestNewTitleCollectorRecordsTheProbeStatus(t *testing.T) {
 	statusPath := filepath.Join(t.TempDir(), "title-status.json")
 	src := &title.Fake{}
 	src.PushError(title.ErrPermission)
-	c := newTitleCollector(cfg, src, "", statusPath, time.Second, nil)
+	c := newTitleCollector(cfg, src, "", statusPath, time.Second, nil, nil)
 	if c == nil {
 		t.Fatal("collector expected")
 	}

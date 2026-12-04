@@ -6,6 +6,12 @@ const (
 	msgAgentIntervalFlag = "sampling interval"
 )
 
+// Notification shown when macOS denies the agent reading window titles.
+const (
+	msgAgentTitleNoticeTitle = "ticktack"
+	msgAgentTitleNoticeBody  = "Switch on the new ticktack entry under Privacy & Security > Accessibility."
+)
+
 // Help texts, results and errors of `agent restart`.
 const (
 	msgAgentRestartShort = "Reload the launchd agent after an upgrade"
