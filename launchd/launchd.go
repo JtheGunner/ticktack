@@ -1,5 +1,6 @@
-// Package launchd renders the launchd job definition for the presence agent.
-// Installing the rendered file is the job of "ticktack init", not this package.
+// Package launchd renders and reads the launchd job definitions of the presence
+// agent and of the update job. Installing the rendered files is the job of
+// "ticktack init", not this package.
 package launchd
 
 import (
@@ -80,8 +81,15 @@ var ErrNoProgram = errors.New("plist names no program")
 // ProgramPath returns the program a launchd plist runs: the first entry of
 // its ProgramArguments array, with XML escapes resolved.
 func ProgramPath(plist []byte) (string, error) {
+	return programArgument(plist, 0)
+}
+
+// programArgument returns the entry at index of the ProgramArguments array of
+// a plist. A missing or empty entry is ErrNoProgram.
+func programArgument(plist []byte, index int) (string, error) {
 	dec := xml.NewDecoder(bytes.NewReader(plist))
 	afterKey, inArguments := false, false
+	position := 0
 	for {
 		tok, err := dec.Token()
 		if errors.Is(err, io.EOF) {
@@ -102,14 +110,18 @@ func ProgramPath(plist []byte) (string, error) {
 			case el.Name.Local == "array" && afterKey:
 				inArguments = true
 			case el.Name.Local == "string" && inArguments:
-				var program string
-				if err := dec.DecodeElement(&program, &el); err != nil {
+				var argument string
+				if err := dec.DecodeElement(&argument, &el); err != nil {
 					return "", fmt.Errorf("parse plist: %w", err)
 				}
-				if program = strings.TrimSpace(program); program == "" {
+				if position < index {
+					position++
+					continue
+				}
+				if argument = strings.TrimSpace(argument); argument == "" {
 					return "", ErrNoProgram
 				}
-				return program, nil
+				return argument, nil
 			default:
 				afterKey = false
 			}

@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>dev.ticktack.updater</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/sh</string>
+		<string>-c</string>
+		<string>exec "$0" "$@"</string>
+		<string>{{.Binary}}</string>
+		<string>agent</string>
+		<string>restart</string>
+		<string>--settle</string>
+		<string>30s</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+{{- if .ZDotDir}}
+		<key>ZDOTDIR</key>
+		<string>{{.ZDotDir}}</string>
+{{- end}}
+{{- if .ConfigHome}}
+		<key>XDG_CONFIG_HOME</key>
+		<string>{{.ConfigHome}}</string>
+{{- end}}
+{{- if .DataHome}}
+		<key>XDG_DATA_HOME</key>
+		<string>{{.DataHome}}</string>
+{{- end}}
+{{- if .StateHome}}
+		<key>XDG_STATE_HOME</key>
+		<string>{{.StateHome}}</string>
+{{- end}}
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StartInterval</key>
+	<integer>3600</integer>
+{{- if .WatchPaths}}
+	<key>WatchPaths</key>
+	<array>
+{{- range .WatchPaths}}
+		<string>{{.}}</string>
+{{- end}}
+	</array>
+{{- end}}
+	<key>StandardOutPath</key>
+	<string>{{.LogPath}}</string>
+	<key>StandardErrorPath</key>
+	<string>{{.LogPath}}</string>
+</dict>
+</plist>
