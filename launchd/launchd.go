@@ -165,6 +165,36 @@ func ParseAgentPlist(data []byte) (Params, error) {
 	}, nil
 }
 
+// LostSettings names what replacing the plist original with rendered would
+// drop: top-level keys and environment variables that rendered lacks, and a
+// StandardErrorPath of another value.
+func LostSettings(original, rendered []byte) ([]string, error) {
+	before, err := topDictionary(original)
+	if err != nil {
+		return nil, fmt.Errorf("parse plist: %w", err)
+	}
+	after, err := topDictionary(rendered)
+	if err != nil {
+		return nil, fmt.Errorf("parse rendered plist: %w", err)
+	}
+	var lost []string
+	for key, value := range before {
+		replacement, kept := after[key]
+		if !kept || (key == "StandardErrorPath" && value != replacement) {
+			lost = append(lost, key)
+		}
+	}
+	environment, _ := before["EnvironmentVariables"].(map[string]any)
+	renderedEnvironment, _ := after["EnvironmentVariables"].(map[string]any)
+	for name := range environment {
+		if _, kept := renderedEnvironment[name]; !kept {
+			lost = append(lost, name)
+		}
+	}
+	slices.Sort(lost)
+	return lost, nil
+}
+
 // job is the part of a launchd job definition the rendered plists vary in.
 type job struct {
 	arguments   []string
@@ -213,7 +243,8 @@ func topDictionary(data []byte) (map[string]any, error) {
 }
 
 // dictionary reads the entries of a <dict> whose start tag was just read.
-// Strings, dictionaries and arrays of strings are kept; other values are nil.
+// Strings, dictionaries and arrays of strings are kept; every other key has a
+// nil value.
 func dictionary(dec *xml.Decoder) (map[string]any, error) {
 	entries := map[string]any{}
 	key := ""
@@ -234,6 +265,7 @@ func dictionary(dec *xml.Decoder) (map[string]any, error) {
 		case "array":
 			entries[key], err = stringArray(dec)
 		default:
+			entries[key] = nil
 			err = dec.Skip()
 		}
 		if err != nil {

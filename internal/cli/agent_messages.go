@@ -30,4 +30,6 @@ const (
 		"one end line; left unchanged, fix the file by hand"
 	msgRefreshSharedFile = "used as the startup file of more than one shell; left unchanged, " +
 		"run `ticktack init`"
+	msgRefreshPlistEdited = "%s: left unchanged, because a rewrite would drop settings of your own (%s); " +
+		"update it by hand, or run `ticktack init` to replace it"
 )

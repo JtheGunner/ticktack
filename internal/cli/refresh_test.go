@@ -247,14 +247,32 @@ func TestRefreshAgentPlist(t *testing.T) {
 		"<key>EnvironmentVariables</key><dict><key>XDG_CONFIG_HOME</key><string>/x/config</string>" +
 		"<key>XDG_DATA_HOME</key><string>/x/data</string><key>XDG_STATE_HOME</key><string>/x/state</string></dict>" +
 		"<key>StandardOutPath</key><string>/x/log</string></dict></plist>"
+	// edited is the current plist with one change made by the user.
+	edited := func(old, new string) string { return strings.Replace(current, old, new, 1) }
+	const logPaths = "<key>StandardErrorPath</key>\n\t<string>/x/log</string>"
+	extraVariable := edited("<key>XDG_CONFIG_HOME</key>",
+		"<key>HTTPS_PROXY</key><string>http://proxy</string><key>XDG_CONFIG_HOME</key>")
+	extraKey := edited("<key>RunAtLoad</key>", "<key>Nice</key><integer>5</integer><key>RunAtLoad</key>")
+	otherErrorLog := edited(logPaths, "<key>StandardErrorPath</key>\n\t<string>/x/errors</string>")
 	tests := []struct {
 		name        string
 		content     string
 		want        string
 		wantChanged bool
 		wantErr     bool
+		// wantNamed is the setting the error has to name.
+		wantNamed string
 	}{
 		{name: "older plist", content: old, want: current, wantChanged: true},
+		{
+			name: "environment variable of the user", content: extraVariable, want: extraVariable,
+			wantErr: true, wantNamed: "HTTPS_PROXY",
+		},
+		{name: "key of the user", content: extraKey, want: extraKey, wantErr: true, wantNamed: "Nice"},
+		{
+			name: "separate error log", content: otherErrorLog, want: otherErrorLog,
+			wantErr: true, wantNamed: "StandardErrorPath",
+		},
 		{name: "current plist", content: current, want: current},
 		{name: "unreadable plist", content: "not a plist", want: "not a plist", wantErr: true},
 	}
@@ -266,6 +284,9 @@ func TestRefreshAgentPlist(t *testing.T) {
 			changed, err := refreshAgentPlist(path)
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
+			}
+			if tt.wantNamed != "" && !strings.Contains(err.Error(), tt.wantNamed) {
+				t.Errorf("error %q does not name %s", err, tt.wantNamed)
 			}
 			if changed != tt.wantChanged {
 				t.Errorf("changed = %v, want %v", changed, tt.wantChanged)
@@ -351,6 +372,20 @@ func TestRefreshInstalled(t *testing.T) {
 		}
 		if got, want := readFile(t, updaterPlistPath(home)), renderUpdater(t, newUpdater); got != want {
 			t.Errorf("updater plist not refreshed:\n%s", got)
+		}
+	})
+
+	t.Run("updater plist with a variable of the user stays", func(t *testing.T) {
+		home := t.TempDir()
+		edited := strings.Replace(renderUpdater(t, oldUpdater), "<key>ZDOTDIR</key>",
+			"<key>PATH</key><string>/mine</string><key>ZDOTDIR</key>", 1)
+		writeTestFile(t, updaterPlistPath(home), edited, 0o644)
+		err := refreshInstalled(home, "", binary)
+		if err == nil || !strings.Contains(err.Error(), "PATH") {
+			t.Errorf("error = %v, want one naming PATH", err)
+		}
+		if got := readFile(t, updaterPlistPath(home)); got != edited {
+			t.Errorf("updater plist changed:\n%s", got)
 		}
 	})
 

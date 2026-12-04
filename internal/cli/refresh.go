@@ -186,7 +186,8 @@ func refreshUpdaterPlist(path, binary string) error {
 }
 
 // rerenderPlist replaces the plist at path with what render makes of it. A
-// missing file stays missing.
+// missing file stays missing, and a file holding settings the result would drop
+// is left as it is.
 func rerenderPlist(path string, render func([]byte) (string, error)) (bool, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -201,6 +202,13 @@ func rerenderPlist(path string, render func([]byte) (string, error)) (bool, erro
 	}
 	if rendered == string(data) {
 		return false, nil
+	}
+	lost, err := launchd.LostSettings(data, []byte(rendered))
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", path, err)
+	}
+	if len(lost) > 0 {
+		return false, fmt.Errorf(msgRefreshPlistEdited, path, SanitizeForTerminal(strings.Join(lost, ", ")))
 	}
 	if err := writeFileAtomic(path, []byte(rendered), 0o644); err != nil {
 		return false, fmt.Errorf("%s: %w", path, err)
