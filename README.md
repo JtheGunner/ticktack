@@ -86,12 +86,21 @@ go install github.com/JtheGunner/ticktack/cmd/ticktack@latest
 
 Check the install with `ticktack version`. A `go install` build reports the module version, or `dev-<revision>` when built from a checkout.
 
-`ticktack init` writes two things into the launchd agent definition:
+Homebrew prints a short quick start after every install and upgrade. It tells you when `ticktack init` still has something to do.
+
+`ticktack init` installs two launchd jobs: the presence agent (`dev.ticktack.agent`) and the update job (`dev.ticktack.updater`), which restarts the agent after an upgrade (see [Upgrading](#-upgrading)). It writes two things into their definitions:
 
 - **The path of the binary, in a form that survives upgrades.** A Homebrew install is referenced through its `opt` link (`<prefix>/opt/ticktack/bin/ticktack`), not the versioned Cellar directory. Any other install is referenced through the path it was started from, without following symlinks.
-- **The directories in use at that moment** (`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, or their defaults). launchd does not inherit your shell environment, so this keeps the agent on the same config file, database and pause flag as the CLI.
+- **The directories in use at that moment** (`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, or their defaults, and for the update job also an absolute `ZDOTDIR`). launchd does not inherit your shell environment, so this keeps the jobs on the same config file, database, pause flag and shell startup file as the CLI.
 
-Rerun `ticktack init` (it is safe to repeat) after moving the binary or changing one of those variables. `ticktack doctor` checks that the program named in the agent definition exists and is the binary you are running, and that the agent stored a presence sample recently. It does not compare the directories in the agent definition with your current environment.
+Rerun `ticktack init` (it is safe to repeat) after moving the binary or changing one of those variables.
+
+`ticktack doctor` checks both jobs:
+
+- **`launchd agent`:** the program named in the agent definition exists, is the binary you are running and is the one the running agent was started from, and the agent stored a presence sample recently. For a stale agent it points to `ticktack agent restart`.
+- **`update job`:** its definition is installed and runs the same binary as the agent. The line is skipped without an agent. `doctor` does not ask launchd whether the update job is loaded.
+
+`ticktack doctor` does not compare the directories in the job definitions with your current environment.
 
 > [!NOTE]
 > The capture agents (presence sampling, launchd) are macOS-only and rely on the system tools `ioreg` and `lsappinfo`. The review and sync commands are plain Go.
@@ -115,22 +124,72 @@ Then add `fpath=(~/.zfunc $fpath)` to `~/.zshrc` before `compinit` and open a ne
 
 | | Removed | Where |
 |:--|:--|:--|
+| 🔁 | Update job, unloaded first | `~/Library/LaunchAgents/dev.ticktack.updater.plist` |
 | 🖥️ | launchd agent, unloaded first | `~/Library/LaunchAgents/dev.ticktack.agent.plist` |
 | 🐚 | Managed shell hook block; the rest of the file stays | `$ZDOTDIR/.zshrc` or `~/.zshrc`, `~/.bashrc`, `~/.bash_profile`, `~/.bash_login`, `~/.profile`, `~/.config/fish/config.fish` |
 | 🔑 | YouTrack token | OS keychain |
 | 📜 | Log file with its backup (`.1`), throttle state (`.throttle`) and temporary files | `~/.local/state/ticktack/ticktack.log` (or under `XDG_STATE_HOME`) |
 | 🔎 | Title probe status file (`title-status.json`) and temporary files of an interrupted write | `~/.local/state/ticktack/` (or under `XDG_STATE_HOME`) |
+| 🗒️ | State files of the agent (`agent-state.json`, `title-notice.json`) | `~/.local/state/ticktack/` (or under `XDG_STATE_HOME`) |
 
-The config file, the database and the binary stay. A step that fails is reported, the other steps still run, and the command exits non-zero; running it again is safe. If launchd cannot tell whether the agent is loaded, that counts as a failure too (the plist is still removed, so the agent does not start at the next login). Shells that are already open keep the hook until you restart them.
+The config file, the database and the binary stay. A step that fails is reported, the other steps still run, and the command exits non-zero; running it again is safe. If launchd cannot tell whether a job is loaded, that counts as a failure too (its plist is still removed, so the job does not start at the next login). Shells that are already open keep the hook until you restart them.
 
 To leave nothing behind:
 
 ```sh
-ticktack uninstall   # agent, shell hook, token, log
+ticktack uninstall   # launchd jobs, shell hook, token, log, state files
 ticktack purge       # every row of the local database
 ```
 
 Then remove the binary (`brew uninstall ticktack`, or delete it from your Go bin directory) and, if you like, the directories `~/.config/ticktack`, `~/.local/share/ticktack` and `~/.local/state/ticktack`. Nothing in YouTrack is touched: work items that were booked stay booked.
+
+---
+
+## 🆙 Upgrading
+
+```sh
+brew upgrade ticktack
+ticktack doctor        # verify; every problem names its fix
+```
+
+> [!IMPORTANT]
+> Coming from 0.5.0 or older, there is no update job yet. Run `ticktack init` once after that upgrade. Later upgrades then apply themselves.
+
+### What applies itself
+
+The update job runs at login, once an hour and when the install location changes. It runs `ticktack agent restart --settle 30s`, so an upgrade has 30 seconds to finish first. This works for a Homebrew install and for a binary you replace in place.
+
+When the agent does not run the installed binary, the restart:
+
+| | Step |
+|:--|:--|
+| ⏳ | Waits up to ten minutes for a running booking run, then stops the agent. |
+| 🐚 | Rewrites the managed shell hook block in your startup files. The `tt` alias stays or stays out, as it was. |
+| 🧾 | Rewrites the definitions of the agent and of the update job. A changed update job definition takes effect at the next login. |
+| ▶️ | Starts the new agent. |
+
+Only what is already installed is rewritten. Your config file is never touched (`ticktack config update` is described under Configuration). Shells that are already open keep the old hook until you restart them. The restart also loads an agent that is not loaded; to stop capture, use `ticktack pause`.
+
+A refresh can be refused. The agent still starts. The refusal is only written to the log (`ticktack.log`) and is not retried:
+
+| Refused because | Fix |
+|---|---|
+| A job definition holds settings of your own that a rewrite would drop. | `ticktack init` replaces the definition without them. To keep them, update the file by hand. |
+| The ticktack block in a startup file is broken: it needs exactly one begin and one end marker, in this order, each on its own line. | Repair the markers by hand, then run `ticktack init`. |
+| One startup file serves more than one shell, for example through a symlink. | `ticktack init` writes the hook of the shell you run it for. |
+
+### What you have to do
+
+Window-title hints need your permission again after an upgrade, because macOS grants it to each version separately. When macOS denies the agent reading titles, it opens the Accessibility settings and shows a notification, once per version.
+
+1. In **System Settings → Privacy & Security → Accessibility**, switch on the new ticktack entry.
+2. Under **Automation**, check that System Events is still allowed.
+3. Remove the entries of earlier versions if you like.
+
+> [!NOTE]
+> macOS may list the update job as `sh` under **Login Items**, because the job starts ticktack through `/bin/sh`.
+
+If `brew upgrade` cannot link ticktack because of a completion file you wrote by hand, run `brew link --overwrite ticktack` once.
 
 ---
 
@@ -154,7 +213,7 @@ An alias or function defined anywhere else cannot be seen, because `init` reads 
 ## 🚀 Quick start
 
 ```sh
-# 1. Guided setup: config file, YouTrack token (keychain), shell hook, launchd agent
+# 1. Guided setup: config file, YouTrack token (keychain), shell hook, launchd jobs
 ticktack init --url https://your-company.youtrack.cloud
 
 # 2. Verify everything; every problem names its fix
@@ -295,6 +354,7 @@ Resolution order for a block:
 |    | Command                         | What it does                                                                         |
 |:--:|---------------------------------|--------------------------------------------------------------------------------------|
 | 🖥️ | `ticktack agent`                | Run the presence agent in the foreground (launchd runs it for you; `--interval`).    |
+| 🔁 | `ticktack agent restart`        | Reload the launchd agent when it does not run the installed binary or is not loaded, after any running booking run (`--settle DURATION`). The update job runs it for you; macOS only. See [Upgrading](#-upgrading). |
 | 🤖 | `ticktack auto`                 | Book the safe blocks of a day without review once trust is earned (`--day`, `--dry-run`). |
 | ⌨️ | `ticktack completion SHELL`     | Print the shell completion script (`bash`, `zsh`, `fish`, `powershell`); see [Shell completion](#shell-completion). |
 | 🔄 | `ticktack config update`        | Add new options to the config as commented blocks and drop keys this version no longer knows, after a preview (`--yes`, `--dry-run`). |
@@ -303,7 +363,7 @@ Resolution order for a block:
 | 🔍 | `ticktack explain <N\|HH:MM>`   | Show the signal and rule behind a block (`--day`).                                   |
 | 🐚 | `ticktack hook`                 | Internal: reports the working directory from the shell prompt. Hidden from help.     |
 | 🔌 | `ticktack import activitywatch` | Import window and AFK events from a local ActivityWatch server (`--since YYYY-MM-DD`). |
-| 🧰 | `ticktack init`                 | Set up config, token, shell hook and launchd agent (`--yes`, `--url`, `--shell`, `--skip-config`, `--skip-token`, `--skip-hook`, `--skip-agent`, `--skip-alias`, `--print-snippet SHELL`). |
+| 🧰 | `ticktack init`                 | Set up config, token, shell hook, launchd agent and update job (`--yes`, `--url`, `--shell`, `--skip-config`, `--skip-token`, `--skip-hook`, `--skip-agent`, `--skip-alias`, `--print-snippet SHELL`). |
 | 🗺️ | `ticktack map`                  | List and edit rules: `map list`, `map add --repo R [--branch B] TICKET`, `map edit ID`, `map rm ID`. |
 | ⏸️ | `ticktack pause`                | Pause all capture. Time inside a pause is never stored, also not by a later scan or import. |
 | 🗑️ | `ticktack purge`                | Empty the local database: events, overrides, ledger and sync history, review state, learned rules, digests, the cached project list, standard tasks, the consent to create them, the list of archived days and the autopilot holds (`--yes` skips the prompt). Config, token, agent and shell hook stay. |
@@ -316,7 +376,7 @@ Resolution order for a block:
 | 📒 | `ticktack sync`                 | Book the confirmed time of a day in YouTrack (`--day`, `--dry-run`).                 |
 | 📋 | `ticktack today`                | List today's blocks and totals (`--day YYYY-MM-DD`).                                 |
 | ↩️ | `ticktack undo`                 | Revert the last sync.                                                                |
-| 🧹 | `ticktack uninstall`            | Remove the launchd agent, the shell hook block, the keychain token and the log file (`--yes` skips the prompt). See [Uninstall](#uninstall). |
+| 🧹 | `ticktack uninstall`            | Remove the launchd jobs, the shell hook block, the keychain token, the log file and the state files (`--yes` skips the prompt). See [Uninstall](#uninstall). |
 | ℹ️ | `ticktack version`              | Print the ticktack version.                                                          |
 
 Run `ticktack <command> --help` for details.
@@ -365,7 +425,7 @@ All of these are **off by default** and can be enabled independently.
 |---------------------|---------------------------------------------------------------------|-----------------------------------------------------------------------|
 | 🐚 Shell hook       | Keep the hook step in `ticktack init` (zsh, bash, fish).            | The source of repository and branch context: at each prompt it records the repository root and branch. Without it, context comes from `ticktack scan`, manual pins (`ticktack switch`), window-title hints or the ActivityWatch import. Managed block in your rc file. The same block holds the optional `tt` alias, see [The `tt` alias](#the-tt-alias). |
 | 🔭 Git reflog scan  | List repositories in `repo_paths`, then run `ticktack scan`. The agent then scans at start and every 15 minutes; change this with `[scan] interval` (for example `"30m"`) or turn it off with `"0"`. | Works for repositories used without a shell prompt, such as IDE git, and fills gaps afterwards. Reads only the HEAD reflog (read-only `git`, no hooks, no writes); stores repo, branch, ticket hint from the branch name and timestamp, never commit messages or file contents. Scanning again changes nothing; the agent skips scans while capture is paused. `ticktack doctor` checks each path. |
-| 🪟 Window-title hints | `[titlehint] enabled = true` plus a project-to-repository map.    | Needs the macOS Accessibility permission. Titles are parsed in memory for a project hint and never stored. |
+| 🪟 Window-title hints | `[titlehint] enabled = true` plus a project-to-repository map.    | Needs the macOS Accessibility and Automation (System Events) permissions, again after an upgrade (see [Upgrading](#-upgrading)). Titles are parsed in memory for a project hint and never stored. |
 | 🔌 ActivityWatch import | `[activitywatch] enabled = true`, then `ticktack import activitywatch`. | Talks only to a loopback server.                                |
 | 🤖 Auto mode        | `[auto] enabled = true`, then `ticktack auto`.                      | Guarded by the trust gate below.                                      |
 | 🛫 Autopilot        | `[auto] enabled = true` and `mode = "autopilot"`.                   | Opt-in alternative to the trust gate: the agent books completed days itself, every 30 minutes. See [Autopilot](#autopilot) below. |
@@ -423,7 +483,7 @@ Days without a review and days booked by auto mode are skipped: they neither cou
 - Raw events are kept until you delete them, unless you set `retention_days`: then the agent deletes the events of fully booked days older than that many days (see [Retention](#retention)). Those days can no longer be re-derived.
 - `ticktack pause` stops all capture until `ticktack resume`. The paused time stays out for good: `ticktack scan`, the agent's periodic scan and `ticktack import activitywatch` drop every event whose timestamp lies inside a pause, also when they run after the resume. A pause that is still running counts until now. A gap in presence (for example from an ActivityWatch import) that reaches into a pause is cut at the pause, so its paused part is not stored either. If the pause marker file is damaged, `ticktack resume` still ends the pause and tells you; the pause then starts at the file's modification time, so time before that may not be protected.
 - `ticktack purge` empties every table of the local database, including the consent that lets auto mode create a standard task. Afterwards auto mode asks again.
-- `ticktack uninstall` removes the launchd agent, the shell hook, the keychain token and the log file.
+- `ticktack uninstall` removes the launchd jobs, the shell hook, the keychain token, the log file and the state files.
 
 > [!NOTE]
 > To leave paused time out later, ticktack keeps the start and end of every pause in `pause-intervals` in the state directory. The file holds timestamps only. `ticktack purge` does not delete it, so a scan after a purge cannot read paused time back from the git reflog. Events stored before a pause began are not removed by it.
@@ -443,7 +503,9 @@ make lint     # golangci-lint run ./...
 | `cmd/ticktack/`   | Entrypoint.                                                      |
 | `internal/cli/`   | Command tree and all user-facing strings.                        |
 | `internal/render/` | Colours, glyphs, tables and layout shared by the commands.      |
-| `launchd/`        | Renders the launchd job definition of the presence agent.        |
+| `launchd/`        | Renders and reads the launchd job definitions of the presence agent and the update job. |
+| `internal/agentstate/` | Records which binary the agent runs, to detect an upgrade.  |
+| `internal/release/` | Tests of the release configuration (the formula's caveats; needs `ruby`, skipped without it). |
 | `internal/collector/` | Event sources: presence, window-title, ActivityWatch.   |
 | `internal/resolver/`, `internal/sessionizer/` | Pure functions that attribute tickets and build blocks. |
 | `internal/store/`, `internal/ledger/` | SQLite storage (pure Go, no CGO) and the booking ledger. |

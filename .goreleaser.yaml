@@ -63,3 +63,32 @@ brews:
       generate_completions_from_executable(bin/"ticktack", "completion")
     test: |
       assert_match "ticktack", shell_output("#{bin}/ticktack version")
+    # Shown after every install and upgrade. internal/release tests it. brew
+    # does not pass XDG_CONFIG_HOME or ZDOTDIR on, so the defaults are used.
+    custom_block: |
+      def caveats
+        home = Dir.home
+        alias_lines = ["alias tt=ticktack", "alias tt ticktack"]
+        rc_files = %w[.zshrc .bashrc .bash_profile .bash_login .profile .config/fish/config.fish]
+        has_alias = rc_files.any? do |name|
+          path = File.join(home, name)
+          # Read as bytes: a startup file need not be valid UTF-8.
+          File.file?(path) && File.binread(path).each_line.any? { |line| alias_lines.include?(line.strip) }
+        rescue SystemCallError
+          false
+        end
+        commands = has_alias ? "Commands:          ticktack, tt (alias)" : "Command:           ticktack"
+        text = <<~EOS
+          Quick start:
+            ticktack doctor    checks the setup and names fixes
+            Config file:       ~/.config/ticktack/config.toml
+            #{commands}
+        EOS
+        agents = File.join(home, "Library/LaunchAgents")
+        if !File.exist?(File.join(agents, "dev.ticktack.agent.plist"))
+          text += "Run `ticktack init` to finish the setup.\n"
+        elsif !File.exist?(File.join(agents, "dev.ticktack.updater.plist"))
+          text += "Run `ticktack init` once, so that upgrades apply themselves.\n"
+        end
+        text
+      end
