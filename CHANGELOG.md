@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `ticktack doctor` reports an agent that may still run an older binary, and has a new `update job` line that warns when the job is missing or runs another binary than the agent. The fix for denied window titles now says to switch on the entry of the new version.
+- `ticktack doctor` reports an agent that may still run an older binary, and has a new `update job` line that fails when the job is missing or runs another binary than the agent. The fix for denied window titles now says to switch on the entry of the new version.
 
 ## [0.5.0] - 2026-12-04
 

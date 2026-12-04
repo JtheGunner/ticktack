@@ -86,7 +86,7 @@ go install github.com/JtheGunner/ticktack/cmd/ticktack@latest
 
 Check the install with `ticktack version`. A `go install` build reports the module version, or `dev-<revision>` when built from a checkout.
 
-Homebrew prints a short quick start after every install and upgrade. It tells you when `ticktack init` still has something to do.
+Homebrew prints a short quick start after every install and upgrade. It tells you when the launchd agent or the update job is not installed yet.
 
 `ticktack init` installs two launchd jobs: the presence agent (`dev.ticktack.agent`) and the update job (`dev.ticktack.updater`), which restarts the agent after an upgrade (see [Upgrading](#-upgrading)). It writes two things into their definitions:
 
@@ -152,6 +152,8 @@ brew upgrade ticktack
 ticktack doctor        # verify; every problem names its fix
 ```
 
+The update job waits 30 seconds before it restarts the agent, so run `ticktack doctor` after about a minute; on the first upgrade from 0.5.0 or older, run it after `ticktack init`.
+
 > [!IMPORTANT]
 > Coming from 0.5.0 or older, there is no update job yet. Run `ticktack init` once after that upgrade. Later upgrades then apply themselves.
 
@@ -163,7 +165,7 @@ When the agent does not run the installed binary, the restart:
 
 | | Step |
 |:--|:--|
-| ⏳ | Waits up to ten minutes for a running booking run, then stops the agent. |
+| ⏳ | Waits for a running booking run, then stops the agent. After ten minutes it gives up and leaves the agent running; the update job tries again on its next run. |
 | 🐚 | Rewrites the managed shell hook block in your startup files. The `tt` alias stays or stays out, as it was. |
 | 🧾 | Rewrites the definitions of the agent and of the update job. A changed update job definition takes effect at the next login. |
 | ▶️ | Starts the new agent. |
