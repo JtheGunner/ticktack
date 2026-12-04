@@ -200,18 +200,10 @@ func agentIsStale(deps restartDeps, program string) (bool, error) {
 	return !installed.Same(recorded), nil
 }
 
-// agentIsLoaded asks launchd for the agent. An answer other than "loaded" or
-// "no such service" is an error, so an unknown state changes nothing.
+// agentIsLoaded asks launchd for the agent. An unknown state is an error, so it
+// changes nothing.
 func agentIsLoaded(ctx context.Context, deps restartDeps) (bool, error) {
-	out, err := deps.Launchctl(ctx, "print", fmt.Sprintf("gui/%d/%s", deps.UID, launchd.Label))
-	switch {
-	case err == nil:
-		return true, nil
-	case isServiceNotFound(out):
-		return false, nil
-	default:
-		return false, fmt.Errorf("launchctl print: %w: %s", err, out)
-	}
+	return serviceIsLoaded(ctx, deps.Launchctl, deps.UID, launchd.Label)
 }
 
 // waitForBookingLock takes the booking lock, waiting while a booking run holds
@@ -249,28 +241,14 @@ func stopAgent(ctx context.Context, deps restartDeps) error {
 	if err != nil || !loaded {
 		return err
 	}
-	service := fmt.Sprintf("gui/%d/%s", deps.UID, launchd.Label)
 	// A signal must not cut off a bootout that has started.
-	if out, err := deps.Launchctl(context.WithoutCancel(ctx), "bootout", service); err != nil {
-		return fmt.Errorf("launchctl bootout: %w: %s", err, out)
-	}
-	return nil
+	return bootoutJob(context.WithoutCancel(ctx), deps.Launchctl, deps.UID, launchd.Label)
 }
 
-// startAgent loads the agent from plist. launchd may refuse a bootstrap right
-// after a bootout, so it is retried.
+// startAgent loads the agent from plist.
 func startAgent(ctx context.Context, deps restartDeps, plist string) error {
-	domain := fmt.Sprintf("gui/%d", deps.UID)
-	for attempt := 1; ; attempt++ {
-		out, err := deps.Launchctl(ctx, "bootstrap", domain, plist)
-		if err == nil {
-			return nil
-		}
-		if attempt >= bootstrapAttempts {
-			return fmt.Errorf(msgAgentRestartBootstrapFailed, err, out)
-		}
-		if err := deps.Sleep(ctx, restartPoll); err != nil {
-			return err
-		}
+	if err := bootstrapJob(ctx, deps.Launchctl, deps.Sleep, deps.UID, plist); err != nil {
+		return fmt.Errorf(msgAgentRestartBootstrapFailed, err)
 	}
+	return nil
 }

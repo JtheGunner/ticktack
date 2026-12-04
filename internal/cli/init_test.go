@@ -10,9 +10,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zalando/go-keyring"
 
@@ -22,6 +25,7 @@ import (
 	"github.com/JtheGunner/ticktack/internal/render"
 	"github.com/JtheGunner/ticktack/internal/store"
 	"github.com/JtheGunner/ticktack/internal/token"
+	"github.com/JtheGunner/ticktack/launchd"
 )
 
 const (
@@ -29,24 +33,30 @@ const (
 	testBinary = "/opt/ticktack/bin/ticktack"
 )
 
-// fakeLaunchctl records calls and models whether the job is loaded.
+// fakeLaunchctl records calls and models which jobs are loaded.
 type fakeLaunchctl struct {
 	calls  []string
-	loaded bool
+	loaded map[string]bool
 }
 
 func (f *fakeLaunchctl) run(_ context.Context, args ...string) (string, error) {
 	f.calls = append(f.calls, strings.Join(args, " "))
+	if f.loaded == nil {
+		f.loaded = map[string]bool{}
+	}
+	// The label ends the service target of print and bootout, and names the
+	// plist given to bootstrap.
+	label := strings.TrimSuffix(path.Base(args[len(args)-1]), ".plist")
 	switch args[0] {
 	case "print":
-		if !f.loaded {
-			return `Could not find service "dev.ticktack.agent" in domain for user gui: 501`,
+		if !f.loaded[label] {
+			return `Could not find service "` + label + `" in domain for user gui: 501`,
 				errors.New("exit status 113")
 		}
 	case "bootout":
-		f.loaded = false
+		f.loaded[label] = false
 	case "bootstrap":
-		f.loaded = true
+		f.loaded[label] = true
 	}
 	return "", nil
 }
@@ -85,6 +95,7 @@ func newTestEnv(t *testing.T, secret, answers string) *testEnv {
 		ReadSecret: func() (string, error) { return secret, nil },
 		SetToken:   token.Set,
 		Launchctl:  env.fl.run,
+		Sleep:      func(context.Context, time.Duration) error { return nil },
 		Binary:     func() (string, error) { return testBinary, nil },
 		Getenv:     func(string) string { return "/bin/zsh" },
 		LogPath:    paths.LogPath,
@@ -108,13 +119,14 @@ func TestInitIsIdempotent(t *testing.T) {
 	cfgPath, _ := config.DefaultPath()
 	rc := filepath.Join(env.home, ".zshrc")
 	plist := agentPlistPath(env.home)
+	updater := updaterPlistPath(env.home)
 
 	var out bytes.Buffer
 	if err := runInit(context.Background(), env.deps, opts, &out); err != nil {
 		t.Fatal(err)
 	}
 	snapshot := map[string]string{}
-	for _, p := range []string{cfgPath, rc, plist} {
+	for _, p := range []string{cfgPath, rc, plist, updater} {
 		snapshot[p] = readFile(t, p)
 	}
 	if !strings.Contains(snapshot[rc], rcBlockBegin) || !strings.Contains(snapshot[plist], testBinary) {
@@ -124,7 +136,10 @@ func TestInitIsIdempotent(t *testing.T) {
 		t.Fatalf("written config does not load: %v", err)
 	}
 	firstCalls := len(env.fl.calls)
-	wantFirst := []string{"print gui/501/dev.ticktack.agent", "bootstrap gui/501 " + plist}
+	wantFirst := []string{
+		"print gui/501/dev.ticktack.agent", "bootstrap gui/501 " + plist,
+		"print gui/501/dev.ticktack.updater", "bootstrap gui/501 " + updater,
+	}
 	if strings.Join(env.fl.calls, "|") != strings.Join(wantFirst, "|") {
 		t.Fatalf("first launchctl sequence = %v", env.fl.calls)
 	}
@@ -141,9 +156,17 @@ func TestInitIsIdempotent(t *testing.T) {
 	if strings.Count(readFile(t, rc), rcBlockBegin) != 1 {
 		t.Error("managed block duplicated")
 	}
-	wantSecond := []string{"print gui/501/dev.ticktack.agent", "bootout gui/501/dev.ticktack.agent", "bootstrap gui/501 " + plist}
+	wantSecond := []string{
+		"print gui/501/dev.ticktack.agent", "bootout gui/501/dev.ticktack.agent", "bootstrap gui/501 " + plist,
+		"print gui/501/dev.ticktack.updater", "bootout gui/501/dev.ticktack.updater", "bootstrap gui/501 " + updater,
+	}
 	if got := env.fl.calls[firstCalls:]; strings.Join(got, "|") != strings.Join(wantSecond, "|") {
 		t.Errorf("second launchctl sequence = %v", got)
+	}
+	for _, p := range []string{plist, updater} {
+		if want := fmt.Sprintf(msgInitAgentKept, p); !strings.Contains(out.String(), want) {
+			t.Errorf("second run does not report %q:\n%s", want, out.String())
+		}
 	}
 	if !strings.Contains(out.String(), "exists, kept") {
 		t.Errorf("second run should report the kept config:\n%s", out.String())
@@ -234,7 +257,7 @@ func TestInitStepsAreSkippableByAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfgPath, _ := config.DefaultPath()
-	for _, p := range []string{cfgPath, filepath.Join(env.home, ".zshrc"), agentPlistPath(env.home)} {
+	for _, p := range []string{cfgPath, filepath.Join(env.home, ".zshrc"), agentPlistPath(env.home), updaterPlistPath(env.home)} {
 		if fileExists(p) {
 			t.Errorf("%s created despite answer n", p)
 		}
@@ -559,6 +582,187 @@ func TestInitPinsTheResolvedPathsInThePlist(t *testing.T) {
 			if agentCfg != cfgPath || agentDB != dbPath || agentPause != pausePath {
 				t.Errorf("agent paths %q %q %q differ from CLI paths %q %q %q",
 					agentCfg, agentDB, agentPause, cfgPath, dbPath, pausePath)
+			}
+		})
+	}
+}
+
+func TestInitWithoutTheAgentStepInstallsNoJob(t *testing.T) {
+	tests := []struct {
+		name string
+		goos string
+		skip bool
+	}{
+		{name: "skip-agent", goos: "darwin", skip: true},
+		{name: "not macOS", goos: "linux"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := newTestEnv(t, "", "")
+			env.deps.Doctor.GOOS = tt.goos
+			opts := initOptions{Yes: true, SkipConfig: true, SkipToken: true, SkipHook: true, SkipAgent: tt.skip}
+			if err := runInit(context.Background(), env.deps, opts, &bytes.Buffer{}); err != nil {
+				t.Fatal(err)
+			}
+			for _, p := range []string{agentPlistPath(env.home), updaterPlistPath(env.home)} {
+				if fileExists(p) {
+					t.Errorf("%s was written", p)
+				}
+			}
+			if len(env.fl.calls) != 0 {
+				t.Errorf("launchctl called: %v", env.fl.calls)
+			}
+		})
+	}
+}
+
+func TestInitJobFailures(t *testing.T) {
+	tests := []struct {
+		name string
+		// failing is the label whose first failures bootstraps fail.
+		failing  string
+		failures int
+
+		wantErr          error
+		wantAttempts     int
+		wantAgentLoaded  bool
+		wantUpdater      bool
+		wantUpdaterPlist bool
+		// wantHint expects the manual command for the failing job.
+		wantHint bool
+	}{
+		{
+			name: "the update job fails and the agent stays loaded", failing: launchd.UpdaterLabel, failures: 3,
+			wantErr: ErrInitIncomplete, wantAttempts: 3, wantAgentLoaded: true, wantUpdaterPlist: true, wantHint: true,
+		},
+		{
+			name: "without the agent there is no update job", failing: launchd.Label, failures: 3,
+			wantErr: ErrInitIncomplete, wantAttempts: 3, wantHint: true,
+		},
+		{
+			name: "a refused agent bootstrap is retried", failing: launchd.Label, failures: 2,
+			wantAttempts: 3, wantAgentLoaded: true, wantUpdater: true, wantUpdaterPlist: true,
+		},
+		{
+			name: "a refused update job bootstrap is retried", failing: launchd.UpdaterLabel, failures: 1,
+			wantAttempts: 2, wantAgentLoaded: true, wantUpdater: true, wantUpdaterPlist: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := newTestEnv(t, "", "")
+			failingPlist := filepath.Join(env.home, "Library", "LaunchAgents", tt.failing+".plist")
+			attempts := 0
+			env.deps.Launchctl = func(ctx context.Context, args ...string) (string, error) {
+				if args[0] == "bootstrap" && args[2] == failingPlist {
+					attempts++
+					if attempts <= tt.failures {
+						return "Bootstrap failed: 5", errors.New("exit status 5")
+					}
+				}
+				return env.fl.run(ctx, args...)
+			}
+			var out bytes.Buffer
+			opts := initOptions{Yes: true, SkipConfig: true, SkipToken: true, SkipHook: true}
+			err := runInit(context.Background(), env.deps, opts, &out)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("err = %v, want %v\n%s", err, tt.wantErr, out.String())
+			}
+			if attempts != tt.wantAttempts {
+				t.Errorf("bootstrap attempts = %d, want %d", attempts, tt.wantAttempts)
+			}
+			if got := env.fl.loaded[launchd.Label]; got != tt.wantAgentLoaded {
+				t.Errorf("agent loaded = %v, want %v", got, tt.wantAgentLoaded)
+			}
+			if got := env.fl.loaded[launchd.UpdaterLabel]; got != tt.wantUpdater {
+				t.Errorf("update job loaded = %v, want %v", got, tt.wantUpdater)
+			}
+			if got := fileExists(updaterPlistPath(env.home)); got != tt.wantUpdaterPlist {
+				t.Errorf("update job plist written = %v, want %v", got, tt.wantUpdaterPlist)
+			}
+			hint := fmt.Sprintf("launchctl bootstrap gui/501 %s", failingPlist)
+			if got := strings.Contains(out.String(), hint); got != tt.wantHint {
+				t.Errorf("hint %q shown = %v, want %v:\n%s", hint, got, tt.wantHint, out.String())
+			}
+		})
+	}
+}
+
+// An upgrade renders the update job plist again from its own values; what init
+// wrote must come out of that unchanged.
+func TestInitUpdaterPlistSurvivesTheRefresh(t *testing.T) {
+	const optBinary = "/opt/homebrew/opt/ticktack/bin/ticktack"
+	tests := []struct {
+		name   string
+		binary string
+		// zdotdir and wantZDotDir name a directory below the test home,
+		// except for a relative value, which is passed on as it is.
+		zdotdir     string
+		relative    bool
+		wantZDotDir string
+		wantWatch   []string
+	}{
+		{
+			name: "Homebrew install with ZDOTDIR", binary: optBinary,
+			zdotdir: "z dot & <more>", wantZDotDir: "z dot & <more>",
+			wantWatch: []string{"/opt/homebrew/opt", "/opt/homebrew/Cellar/ticktack"},
+		},
+		{name: "plain binary without ZDOTDIR", binary: testBinary, wantWatch: []string{testBinary}},
+		{
+			name: "a relative ZDOTDIR is not pinned", binary: testBinary,
+			zdotdir: "dots", relative: true, wantWatch: []string{testBinary},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := newTestEnv(t, "", "")
+			configHome := filepath.Join(env.home, "my config")
+			dataHome := filepath.Join(env.home, "data & more")
+			stateHome := filepath.Join(env.home, "state")
+			t.Setenv("XDG_CONFIG_HOME", configHome)
+			t.Setenv("XDG_DATA_HOME", dataHome)
+			t.Setenv("XDG_STATE_HOME", stateHome)
+			below := func(dir string) string {
+				if dir == "" || tt.relative {
+					return dir
+				}
+				return filepath.Join(env.home, dir)
+			}
+			env.deps.Doctor.ZDotDir = below(tt.zdotdir)
+			env.deps.Binary = func() (string, error) { return tt.binary, nil }
+			opts := initOptions{Yes: true, SkipConfig: true, SkipToken: true, SkipHook: true}
+			if err := runInit(context.Background(), env.deps, opts, &bytes.Buffer{}); err != nil {
+				t.Fatal(err)
+			}
+			plist := updaterPlistPath(env.home)
+			written := readFile(t, plist)
+
+			got, err := launchd.ParseUpdaterPlist([]byte(written))
+			if err != nil {
+				t.Fatal(err)
+			}
+			logPath, err := paths.LogPath()
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := launchd.UpdaterParams{
+				Binary:     tt.binary,
+				LogPath:    logPath,
+				ZDotDir:    below(tt.wantZDotDir),
+				ConfigHome: configHome,
+				DataHome:   dataHome,
+				StateHome:  stateHome,
+				WatchPaths: tt.wantWatch,
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("params = %+v, want %+v", got, want)
+			}
+
+			if err := refreshInstalled(env.home, env.deps.Doctor.ZDotDir, tt.binary); err != nil {
+				t.Fatalf("refresh: %v", err)
+			}
+			if after := readFile(t, plist); after != written {
+				t.Errorf("refresh changed the plist:\n%s\nwas:\n%s", after, written)
 			}
 		})
 	}

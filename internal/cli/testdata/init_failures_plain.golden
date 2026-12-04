@@ -11,6 +11,7 @@ Token (input hidden, empty to skip):
   +  alias tt set (open a new shell to use it)
 
   Step 4/4 - agent: install and load the launchd agent at <HOME>/Library/LaunchAgents/dev.ticktack.agent.plist
+  i  The step also installs the update job at <HOME>/Library/LaunchAgents/dev.ticktack.updater.plist, which restarts the agent after an upgrade
   +  plist written: <HOME>/Library/LaunchAgents/dev.ticktack.agent.plist
   x  agent step failed: launchctl bootstrap: exit status 5: boom
   i  hint: run `launchctl bootstrap gui/501 <HOME>/Library/LaunchAgents/dev.ticktack.agent.plist` manually, then `ticktack doctor`

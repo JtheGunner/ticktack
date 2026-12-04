@@ -24,7 +24,7 @@ const (
 	msgAgentRestartProgramMissing  = "agent program still missing after %s; agent left alone: %w"
 	msgAgentRestartLockTimeout     = "agent not restarted after waiting %s: %w"
 	msgAgentRestartRefreshFailed   = "refresh installed files: %w"
-	msgAgentRestartBootstrapFailed = "agent not loaded, run `ticktack init`: launchctl bootstrap: %w: %s"
+	msgAgentRestartBootstrapFailed = "agent not loaded, run `ticktack init`: %w"
 
 	msgRefreshAmbiguousMarkers = "the markers of the managed block are not one begin line followed by " +
 		"one end line; left unchanged, fix the file by hand"

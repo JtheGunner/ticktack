@@ -11,7 +11,10 @@ Proceed? [Y/n]   [32m✓[0m  shell hook written: <HOME>/.zshrc (open a new she
   [32m✓[0m  alias tt set (open a new shell to use it)
 
   [1mStep 4/4 - agent: install and load the launchd agent at <HOME>/Library/LaunchAgents/dev.ticktack.agent.plist[0m
+  [36mℹ[0m  The step also installs the update job at <HOME>/Library/LaunchAgents/dev.ticktack.updater.plist, which restarts the agent after an upgrade
 Proceed? [Y/n]   [32m✓[0m  plist written: <HOME>/Library/LaunchAgents/dev.ticktack.agent.plist
   [32m✓[0m  agent loaded
+  [32m✓[0m  plist written: <HOME>/Library/LaunchAgents/dev.ticktack.updater.plist
+  [32m✓[0m  update job loaded
 
   [32m✓[0m  Done. Run `ticktack doctor` to verify the setup.
