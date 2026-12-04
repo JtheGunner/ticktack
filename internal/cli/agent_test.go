@@ -3,12 +3,15 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/JtheGunner/ticktack/internal/agentstate"
 	"github.com/JtheGunner/ticktack/internal/collector/title"
 	"github.com/JtheGunner/ticktack/internal/config"
 	"github.com/JtheGunner/ticktack/internal/event"
@@ -132,6 +135,70 @@ func TestNewTitleCollectorRecordsTheProbeStatus(t *testing.T) {
 	got, err := title.ReadStatus(statusPath)
 	if err != nil || got.State != title.ProbeDenied {
 		t.Fatalf("status = %+v, %v; want denied", got, err)
+	}
+}
+
+func TestRecordAgentIdentity(t *testing.T) {
+	binary := filepath.Join(t.TempDir(), "ticktack")
+	if err := os.WriteFile(binary, []byte("binary"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	want, err := agentstate.Of(binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := func() (string, error) { return binary, nil }
+
+	tests := []struct {
+		name       string
+		executable func() (string, error)
+		statePath  string // empty means a writable temp file
+		wantLog    string // empty means the identity is recorded
+	}{
+		{name: "records the running binary", executable: found},
+		{
+			name:       "executable unknown",
+			executable: func() (string, error) { return "", errors.New("no executable") },
+			wantLog:    "no executable",
+		},
+		{
+			name:       "binary gone",
+			executable: func() (string, error) { return binary + "-gone", nil },
+			wantLog:    "ticktack-gone",
+		},
+		{
+			name:       "state not writable",
+			executable: found,
+			// The parent of the state file is a regular file.
+			statePath: filepath.Join(binary, "agent-state.json"),
+			wantLog:   "create state directory",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			statePath := tt.statePath
+			if statePath == "" {
+				statePath = filepath.Join(t.TempDir(), "agent-state.json")
+			}
+			var logged []string
+			recordAgentIdentity(statePath, tt.executable, func(format string, args ...any) {
+				logged = append(logged, fmt.Sprintf(format, args...))
+			})
+
+			got, readErr := agentstate.Read(statePath)
+			if tt.wantLog == "" {
+				if readErr != nil || !got.Same(want) || len(logged) != 0 {
+					t.Fatalf("got %+v, %v, log %q; want %+v", got, readErr, logged, want)
+				}
+				return
+			}
+			if readErr == nil {
+				t.Fatalf("a state was recorded: %+v", got)
+			}
+			if len(logged) != 1 || !strings.Contains(logged[0], tt.wantLog) {
+				t.Fatalf("log %q lacks %q", logged, tt.wantLog)
+			}
+		})
 	}
 }
 

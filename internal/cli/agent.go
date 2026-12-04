@@ -12,6 +12,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/JtheGunner/ticktack/internal/agentstate"
 	"github.com/JtheGunner/ticktack/internal/collector"
 	"github.com/JtheGunner/ticktack/internal/collector/presence"
 	"github.com/JtheGunner/ticktack/internal/collector/title"
@@ -65,6 +66,12 @@ func runAgent(cmd *cobra.Command, interval time.Duration) error {
 	}
 	defer func() { _ = st.Close() }()
 
+	if statePath, stateErr := paths.AgentStatePath(); stateErr != nil {
+		logger.Printf("agent binary not recorded: %v", stateErr)
+	} else {
+		recordAgentIdentity(statePath, os.Executable, logger.Printf)
+	}
+
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -113,6 +120,25 @@ func newAgentLogger(logPath string) *logfile.Logger {
 		logger.Printf("log rotation failed: %v", err)
 	}
 	return logger
+}
+
+// recordAgentIdentity writes the identity of the running binary to statePath,
+// so that an upgraded binary can be told apart from the one the agent runs. It
+// is best effort: a failure is logged and never stops the agent.
+func recordAgentIdentity(statePath string, executable func() (string, error), logf func(format string, args ...any)) {
+	path, err := executable()
+	if err != nil {
+		logf("agent binary not recorded: %v", err)
+		return
+	}
+	id, err := agentstate.Of(path)
+	if err != nil {
+		logf("agent binary not recorded: %v", err)
+		return
+	}
+	if err := agentstate.Write(statePath, id); err != nil {
+		logf("agent binary not recorded: %v", err)
+	}
 }
 
 // newPresenceAgent builds the production presence agent. It stores nothing
