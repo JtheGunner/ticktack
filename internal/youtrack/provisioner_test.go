@@ -116,6 +116,64 @@ func TestFindIssueByMarker(t *testing.T) {
 	}
 }
 
+func TestIssueHasMarker(t *testing.T) {
+	const marker = "[ticktack:default-issue]"
+	issue := func(id, description, login string) string {
+		body, err := json.Marshal(map[string]any{"idReadable": id, "description": description, "reporter": map[string]any{"login": login}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(body)
+	}
+	tests := []struct {
+		name    string
+		status  int
+		body    string
+		want    bool
+		wantErr bool
+	}{
+		{name: "own standard task", status: http.StatusOK, body: issue("G-2", "Standard task "+marker, "jane"), want: true},
+		{name: "marker removed", status: http.StatusOK, body: issue("G-2", "unrelated", "jane")},
+		{name: "reported by a colleague", status: http.StatusOK, body: issue("G-2", marker, "colleague")},
+		{name: "moved to another key", status: http.StatusOK, body: issue("H-9", marker, "jane")},
+		{name: "deleted", status: http.StatusNotFound, body: `{}`},
+		{name: "forbidden", status: http.StatusForbidden, body: `{}`, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/users/me":
+					_, _ = io.WriteString(w, `{"login":"jane"}`)
+				case "/api/issues/G-2":
+					w.WriteHeader(tt.status)
+					_, _ = io.WriteString(w, tt.body)
+				default:
+					t.Errorf("unexpected %s %s", r.Method, r.URL)
+				}
+			}))
+			got, err := c.IssueHasMarker(context.Background(), "G-2", marker)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
+			}
+			if got != tt.want {
+				t.Errorf("= %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestIssueHasMarkerRejectsEmptyArguments(t *testing.T) {
+	c := newTestClient(t, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected %s %s", r.Method, r.URL)
+	}))
+	for _, args := range [][2]string{{"", "[m]"}, {"G-2", ""}} {
+		if _, err := c.IssueHasMarker(context.Background(), args[0], args[1]); err == nil {
+			t.Errorf("IssueHasMarker(%q, %q): want an error", args[0], args[1])
+		}
+	}
+}
+
 func TestFindIssueByMarkerRejectsEmptyMarker(t *testing.T) {
 	c := newTestClient(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Error("no request expected")

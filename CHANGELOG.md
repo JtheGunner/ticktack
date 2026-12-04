@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ticktack sync` and the autopilot no longer create a second standard task when the YouTrack search does not list the first one yet, for example when several days are booked right after one another: before creating a task they look up the stored issue directly.
 - The autopilot sends the time it moves to the standard task before it reduces or removes the bookings that time came from. If sending fails, the ticket bookings stay as they were, the run reports the failure and the next run completes the day. Before, a failed send could shrink or delete those bookings until the next run.
 
 ## [0.4.0] - 2026-11-23

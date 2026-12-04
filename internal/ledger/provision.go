@@ -152,7 +152,7 @@ func Provision(ctx context.Context, items []sessionizer.DayItem, prov sink.TaskP
 	failed := map[string]error{}
 	var missing []string
 	for _, project := range projects {
-		key, found, err := prov.FindIssueByMarker(ctx, project, DefaultIssueMarker)
+		key, found, err := findTask(ctx, prov, project, tasks[project])
 		if err != nil {
 			err = fmt.Errorf("look up the standard task of %s: %w", project, err)
 			if endsRun(ctx, err) {
@@ -250,6 +250,22 @@ func Provision(ctx context.Context, items []sessionizer.DayItem, prov sink.TaskP
 		out = append(out, it)
 	}
 	return sessionizer.MergeItems(out), report, nil
+}
+
+// findTask returns the standard task of project. When the search finds none,
+// the stored key known is looked up directly before the task counts as missing:
+// the search may not list a task that was just created, and creating another
+// one would leave the project with two.
+func findTask(ctx context.Context, prov sink.TaskProvisioner, project, known string) (string, bool, error) {
+	key, found, err := prov.FindIssueByMarker(ctx, project, DefaultIssueMarker)
+	if err != nil || found || known == "" {
+		return key, found, err
+	}
+	exists, err := prov.IssueHasMarker(ctx, known, DefaultIssueMarker)
+	if err != nil || !exists {
+		return "", false, err
+	}
+	return known, true, nil
 }
 
 // endsRun reports whether err ends the whole provisioning run instead of

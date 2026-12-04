@@ -89,6 +89,37 @@ func (c *Client) FindIssueByMarker(ctx context.Context, project, marker string) 
 	return "", false, nil
 }
 
+// IssueHasMarker reports whether the issue key is a standard task of the token
+// owner: it still has that key, the owner reported it and its description
+// contains marker verbatim. It reads the issue directly and so, unlike
+// FindIssueByMarker, does not depend on the search index, which may not list a
+// new issue yet. A missing issue is false with a nil error.
+func (c *Client) IssueHasMarker(ctx context.Context, key, marker string) (bool, error) {
+	if key == "" || marker == "" {
+		return false, errors.New("youtrack: issue key and marker must not be empty")
+	}
+	me, err := c.ownLogin(ctx)
+	if err != nil {
+		return false, err
+	}
+	var issue struct {
+		ID          string `json:"idReadable"`
+		Description string `json:"description"`
+		Reporter    struct {
+			Login string `json:"login"`
+		} `json:"reporter"`
+	}
+	q := url.Values{"fields": {"idReadable,description,reporter(login)"}}
+	err = c.do(ctx, http.MethodGet, "/api/issues/"+url.PathEscape(key), q, nil, &issue)
+	if errors.Is(err, sink.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return issue.ID == key && issue.Reporter.Login == me && strings.Contains(issue.Description, marker), nil
+}
+
 // searchWords turns a marker such as "[ticktack:default-issue]" into plain
 // search terms ("ticktack default-issue") that survive YouTrack's tokenising.
 func searchWords(marker string) string {
