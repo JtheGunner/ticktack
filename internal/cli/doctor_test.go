@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JtheGunner/ticktack/internal/agentstate"
 	"github.com/JtheGunner/ticktack/internal/collector/presence"
 	"github.com/JtheGunner/ticktack/internal/collector/title"
 	"github.com/JtheGunner/ticktack/internal/config"
@@ -44,7 +45,7 @@ func TestDoctorReportsEachCheckIndependently(t *testing.T) {
 	if got := strings.Count(text, "fix: "); got != 7 {
 		t.Errorf("fix hints = %d, want 7:\n%s", got, text)
 	}
-	if !strings.Contains(text, "7 of 15 checks failed.") {
+	if !strings.Contains(text, "7 of 16 checks failed.") {
 		t.Errorf("summary missing:\n%s", text)
 	}
 }
@@ -86,7 +87,7 @@ func TestDoctorFailureInOneCheckDoesNotHideOthers(t *testing.T) {
 			t.Errorf("expected OK for %s:\n%s", name, text)
 		}
 	}
-	if !strings.Contains(text, "x  token:") || !strings.Contains(text, "1 of 15 checks failed.") {
+	if !strings.Contains(text, "x  token:") || !strings.Contains(text, "1 of 16 checks failed.") {
 		t.Errorf("token failure not reported alone:\n%s", text)
 	}
 
@@ -98,7 +99,7 @@ func TestDoctorFailureInOneCheckDoesNotHideOthers(t *testing.T) {
 	if err := runDoctor(context.Background(), env.deps.Doctor, &out); err != nil {
 		t.Fatalf("all checks should pass: %v\n%s", err, out.String())
 	}
-	if strings.Contains(out.String(), testSecret) || !strings.Contains(out.String(), "All 15 checks passed.") {
+	if strings.Contains(out.String(), testSecret) || !strings.Contains(out.String(), "All 16 checks passed.") {
 		t.Errorf("unexpected output:\n%s", out.String())
 	}
 }
@@ -218,8 +219,9 @@ func TestCheckHookNamesTheMissingHalf(t *testing.T) {
 }
 
 // installTestAgent creates a stand-in binary under the test home, makes it the
-// running binary of the doctor and writes a plist that runs it. It returns the
-// path of the binary.
+// running binary of the doctor, writes the agent and update job plists that run
+// it and records it as the binary the agent runs. It returns the path of the
+// binary.
 func installTestAgent(t *testing.T, env *testEnv) string {
 	t.Helper()
 	binary := filepath.Join(env.home, "bin", "ticktack")
@@ -231,7 +233,38 @@ func installTestAgent(t *testing.T, env *testEnv) string {
 	}
 	env.deps.Doctor.Binary = func() (string, error) { return binary, nil }
 	writeTestPlist(t, env, binary)
+	writeTestUpdater(t, env, binary)
+	recordTestAgentState(t, env, binary)
 	return binary
+}
+
+// writeTestUpdater writes the update job plist of the test home with target as
+// the ticktack executable it runs.
+func writeTestUpdater(t *testing.T, env *testEnv, target string) {
+	t.Helper()
+	rendered, err := launchd.RenderUpdaterPlist(launchd.UpdaterParams{
+		Binary: target, LogPath: filepath.Join(env.home, "log"), WatchPaths: launchd.WatchPathsFor(target),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, updaterPlistPath(env.home), rendered, 0o644)
+}
+
+// recordTestAgentState records binary as the one the agent runs.
+func recordTestAgentState(t *testing.T, env *testEnv, binary string) {
+	t.Helper()
+	id, err := agentstate.Of(binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	statePath, err := env.deps.Doctor.AgentStatePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := agentstate.Write(statePath, id); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // writeTestPlist writes the agent plist of the test home with program as the
@@ -350,6 +383,237 @@ func TestCheckAgentVerifiesThePlistProgram(t *testing.T) {
 				t.Errorf("hint %q lacks %q", res.Hint, tt.wantHint)
 			}
 		})
+	}
+}
+
+func TestCheckAgentReportsAStaleAgent(t *testing.T) {
+	tests := []struct {
+		name string
+		// arrange changes what is known about the running agent.
+		arrange    func(t *testing.T, env *testEnv, binary, statePath string)
+		paused     bool
+		wantStatus checkStatus
+		wantDetail string
+		wantHint   string
+	}{
+		{
+			name:       "recorded binary matches the plist program",
+			arrange:    func(*testing.T, *testEnv, string, string) {},
+			wantStatus: statusOK,
+			wantDetail: "last presence sample",
+		},
+		{
+			name: "binary was replaced since the agent started",
+			arrange: func(t *testing.T, _ *testEnv, binary, _ string) {
+				writeTestFile(t, binary, "upgraded binary", 0o755)
+			},
+			wantStatus: statusFail,
+			wantDetail: "older binary",
+			wantHint:   "ticktack agent restart",
+		},
+		{
+			name: "stale agent is reported while paused",
+			arrange: func(t *testing.T, _ *testEnv, binary, _ string) {
+				writeTestFile(t, binary, "upgraded binary", 0o755)
+			},
+			paused:     true,
+			wantStatus: statusFail,
+			wantDetail: "older binary",
+			wantHint:   "ticktack agent restart",
+		},
+		{
+			name: "no recorded binary",
+			arrange: func(t *testing.T, _ *testEnv, _, statePath string) {
+				if err := os.Remove(statePath); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantStatus: statusFail,
+			wantDetail: "older binary",
+			wantHint:   "ticktack agent restart",
+		},
+		{
+			name: "unreadable record names the reason",
+			arrange: func(t *testing.T, _ *testEnv, _, statePath string) {
+				writeTestFile(t, statePath, "{", 0o600)
+			},
+			wantStatus: statusFail,
+			wantDetail: "decode agent state",
+			wantHint:   "ticktack agent restart",
+		},
+		{
+			name: "state path unknown",
+			arrange: func(_ *testing.T, env *testEnv, _, _ string) {
+				env.deps.Doctor.AgentStatePath = func() (string, error) { return "", errors.New("no state dir") }
+			},
+			wantStatus: statusFail,
+			wantDetail: "no state dir",
+			wantHint:   "ticktack agent restart",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := newTestEnv(t, "", "")
+			binary := installTestAgent(t, env)
+			statePath, err := env.deps.Doctor.AgentStatePath()
+			if err != nil {
+				t.Fatal(err)
+			}
+			dbPath, _ := paths.DBPath()
+			seedEvents(t, dbPath, event.Event{At: time.Now().Add(-5 * time.Second), Source: "presence", Kind: event.KindPresence})
+			if tt.paused {
+				pausePath, _ := paths.PausePath()
+				writeTestFile(t, pausePath, "", 0o600)
+			}
+			tt.arrange(t, env, binary, statePath)
+
+			res := checkAgent(context.Background(), env.deps.Doctor)
+			if res.Status != tt.wantStatus || !strings.Contains(res.Detail, tt.wantDetail) || !strings.Contains(res.Hint, tt.wantHint) {
+				t.Errorf("result = %+v, want status %v, detail %q, hint %q", res, tt.wantStatus, tt.wantDetail, tt.wantHint)
+			}
+		})
+	}
+}
+
+func TestCheckUpdater(t *testing.T) {
+	remove := func(t *testing.T, path string) {
+		t.Helper()
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tests := []struct {
+		name string
+		// arrange changes the installed jobs.
+		arrange    func(t *testing.T, env *testEnv, binary string)
+		wantStatus checkStatus
+		wantDetail string
+		wantHint   string
+	}{
+		{
+			name:       "update job runs the program of the agent",
+			arrange:    func(*testing.T, *testEnv, string) {},
+			wantStatus: statusOK,
+			wantDetail: "runs",
+		},
+		{
+			name: "target is a symlink to the program of the agent",
+			arrange: func(t *testing.T, env *testEnv, binary string) {
+				link := filepath.Join(env.home, "opt-link")
+				if err := os.Symlink(binary, link); err != nil {
+					t.Fatal(err)
+				}
+				writeTestUpdater(t, env, link)
+			},
+			wantStatus: statusOK,
+		},
+		{
+			name: "not macOS",
+			arrange: func(_ *testing.T, env *testEnv, _ string) {
+				env.deps.Doctor.GOOS = "linux"
+			},
+			wantStatus: statusSkip,
+			wantDetail: "macOS-only",
+		},
+		{
+			name: "no agent installed",
+			arrange: func(t *testing.T, env *testEnv, _ string) {
+				remove(t, agentPlistPath(env.home))
+				remove(t, updaterPlistPath(env.home))
+			},
+			wantStatus: statusSkip,
+			wantDetail: "no agent",
+		},
+		{
+			name: "no update job",
+			arrange: func(t *testing.T, env *testEnv, _ string) {
+				remove(t, updaterPlistPath(env.home))
+			},
+			wantStatus: statusFail,
+			wantDetail: "missing",
+			wantHint:   "ticktack init",
+		},
+		{
+			name: "update job without a target",
+			arrange: func(t *testing.T, env *testEnv, _ string) {
+				writeTestFile(t, updaterPlistPath(env.home), "plist", 0o644)
+			},
+			wantStatus: statusFail,
+			wantDetail: "cannot be read",
+			wantHint:   "ticktack init",
+		},
+		{
+			name: "target does not exist",
+			arrange: func(t *testing.T, env *testEnv, _ string) {
+				writeTestUpdater(t, env, filepath.Join(env.home, "gone"))
+			},
+			wantStatus: statusFail,
+			wantDetail: "does not exist",
+			wantHint:   "ticktack init",
+		},
+		{
+			name: "target is another binary",
+			arrange: func(t *testing.T, env *testEnv, _ string) {
+				other := filepath.Join(env.home, "other-ticktack")
+				writeTestFile(t, other, "old", 0o755)
+				writeTestUpdater(t, env, other)
+			},
+			wantStatus: statusFail,
+			wantDetail: "while the agent runs",
+			wantHint:   "ticktack init",
+		},
+		{
+			name: "unreadable agent plist is left to the agent check",
+			arrange: func(t *testing.T, env *testEnv, _ string) {
+				writeTestFile(t, agentPlistPath(env.home), "plist", 0o644)
+			},
+			wantStatus: statusSkip,
+			wantDetail: "agent check",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := newTestEnv(t, "", "")
+			binary := installTestAgent(t, env)
+			tt.arrange(t, env, binary)
+
+			res := checkUpdater(context.Background(), env.deps.Doctor)
+			if res.Status != tt.wantStatus || !strings.Contains(res.Detail, tt.wantDetail) || !strings.Contains(res.Hint, tt.wantHint) {
+				t.Errorf("result = %+v, want status %v, detail %q, hint %q", res, tt.wantStatus, tt.wantDetail, tt.wantHint)
+			}
+		})
+	}
+}
+
+func TestDoctorRunsUpdaterCheckAfterTheAgentCheck(t *testing.T) {
+	env := newTestEnv(t, "", "")
+	var out bytes.Buffer
+	_ = runDoctor(context.Background(), env.deps.Doctor, &out)
+	var names []string
+	for _, line := range strings.Split(out.String(), "\n") {
+		for _, name := range []string{"agent:", "update job:", "token:"} {
+			if strings.Contains(line, "  "+name) {
+				names = append(names, name)
+			}
+		}
+	}
+	if got, want := strings.Join(names, " "), "agent: update job: token:"; got != want {
+		t.Errorf("check order = %q, want %q:\n%s", got, want, out.String())
+	}
+}
+
+func TestCheckTitleHintExplainsThePerVersionPermission(t *testing.T) {
+	env := newTestEnv(t, "", "")
+	writeTitleHintConfig(t, true)
+	statusPath, _ := paths.TitleStatusPath()
+	if err := (&title.StatusFile{Path: statusPath}).Record(title.ProbeDenied, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	res := checkTitleHint(context.Background(), env.deps.Doctor)
+	for _, want := range []string{"Accessibility", "switch on the entry of the new version", "earlier versions do not count"} {
+		if !strings.Contains(res.Hint, want) {
+			t.Errorf("hint %q lacks %q", res.Hint, want)
+		}
 	}
 }
 

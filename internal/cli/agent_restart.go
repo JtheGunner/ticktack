@@ -129,7 +129,9 @@ func runAgentRestart(ctx context.Context, deps restartDeps, settle time.Duration
 	if err := waitForProgram(ctx, deps, program); err != nil {
 		return err
 	}
-	stale, err := agentIsStale(deps, program)
+	stale, err := agentIsStale(deps.StatePath, program, func(err error) {
+		deps.Logf(msgAgentRestartStateBad, SanitizeForTerminal(err.Error()))
+	})
 	if err != nil {
 		return err
 	}
@@ -179,17 +181,18 @@ func waitForProgram(ctx context.Context, deps restartDeps, program string) error
 }
 
 // agentIsStale reports whether the agent may run another binary than program.
-// Without a readable record of what it runs, that counts as stale.
-func agentIsStale(deps restartDeps, program string) (bool, error) {
-	statePath, err := deps.StatePath()
+// Without a readable record of what it runs, that counts as stale; badRecord is
+// told why a record that exists cannot be read.
+func agentIsStale(statePath func() (string, error), program string, badRecord func(error)) (bool, error) {
+	path, err := statePath()
 	if err != nil {
 		return false, err
 	}
-	recorded, err := agentstate.Read(statePath)
+	recorded, err := agentstate.Read(path)
 	if err != nil {
 		// An agent of an older version records nothing.
 		if !errors.Is(err, os.ErrNotExist) {
-			deps.Logf(msgAgentRestartStateBad, SanitizeForTerminal(err.Error()))
+			badRecord(err)
 		}
 		return true, nil
 	}
