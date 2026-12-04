@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-04
+
 ### Added
 
 - `ticktack config update` brings an existing config in line with the options this version knows: it previews the options it would add (as commented blocks with their description) and the keys it would remove (with their old value), asks before writing (`--yes` skips the prompt, `--dry-run` writes nothing), keeps a backup as `config.toml.bak` and never touches your values or comments.
@@ -195,7 +197,8 @@ First public release.
 - The git scan (`ticktack scan` and the agent scan) now honours the configured `ticket_pattern` instead of always using the default.
 - The ActivityWatch URL check rejects IPv4-mapped IPv6 (`[::ffff:127.0.0.1]`) and zoned loopback addresses; numerically encoded and `localhost`-lookalike hosts stay rejected.
 
-[Unreleased]: https://github.com/JtheGunner/ticktack/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/JtheGunner/ticktack/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/JtheGunner/ticktack/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/JtheGunner/ticktack/compare/v0.3.5...v0.4.0
 [0.3.5]: https://github.com/JtheGunner/ticktack/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/JtheGunner/ticktack/compare/v0.3.3...v0.3.4
