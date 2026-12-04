@@ -142,20 +142,20 @@ func runAgentRestart(ctx context.Context, deps restartDeps, settle time.Duration
 		return nil
 	}
 
-	release, err := waitForBookingLock(ctx, deps)
-	if err != nil {
+	// Once the agent is booted out, the reload runs to its end: a signal before
+	// the bootstrap would leave the agent unloaded.
+	reloadCtx := context.WithoutCancel(ctx)
+	if err := stopAgent(ctx, deps); err != nil {
 		return err
 	}
-	defer release()
-
-	// A failed refresh is reported but does not keep the old agent running.
+	// A failed refresh is reported but does not keep the agent stopped.
 	var refreshErr error
 	if stale {
 		if err := deps.Refresh(); err != nil {
 			refreshErr = fmt.Errorf(msgAgentRestartRefreshFailed, err)
 		}
 	}
-	if err := reloadAgent(ctx, deps, plist, loaded); err != nil {
+	if err := startAgent(reloadCtx, deps, plist); err != nil {
 		return errors.Join(refreshErr, err)
 	}
 	deps.Logf("%s", msgAgentRestartDone)
@@ -236,18 +236,32 @@ func waitForBookingLock(ctx context.Context, deps restartDeps) (func(), error) {
 	}
 }
 
-// reloadAgent unloads the agent when it is loaded and loads it from plist.
-// launchd may refuse a bootstrap right after a bootout, so it is retried.
-func reloadAgent(ctx context.Context, deps restartDeps, plist string, loaded bool) error {
-	// Once started, the reload runs to its end: a signal between bootout and
-	// bootstrap would leave the agent unloaded.
-	ctx = context.WithoutCancel(ctx)
-	domain := fmt.Sprintf("gui/%d", deps.UID)
-	if loaded {
-		if out, err := deps.Launchctl(ctx, "bootout", domain+"/"+launchd.Label); err != nil {
-			return fmt.Errorf("launchctl bootout: %w: %s", err, out)
-		}
+// stopAgent unloads the agent when it is loaded. It holds the booking lock for
+// that, so that no booking run is cut off. The lock is free again on return:
+// the agent takes it itself once it runs.
+func stopAgent(ctx context.Context, deps restartDeps) error {
+	release, err := waitForBookingLock(ctx, deps)
+	if err != nil {
+		return err
 	}
+	defer release()
+	// The wait may have been long, so launchd is asked again.
+	loaded, err := agentIsLoaded(ctx, deps)
+	if err != nil || !loaded {
+		return err
+	}
+	service := fmt.Sprintf("gui/%d/%s", deps.UID, launchd.Label)
+	// A signal must not cut off a bootout that has started.
+	if out, err := deps.Launchctl(context.WithoutCancel(ctx), "bootout", service); err != nil {
+		return fmt.Errorf("launchctl bootout: %w: %s", err, out)
+	}
+	return nil
+}
+
+// startAgent loads the agent from plist. launchd may refuse a bootstrap right
+// after a bootout, so it is retried.
+func startAgent(ctx context.Context, deps restartDeps, plist string) error {
+	domain := fmt.Sprintf("gui/%d", deps.UID)
 	for attempt := 1; ; attempt++ {
 		out, err := deps.Launchctl(ctx, "bootstrap", domain, plist)
 		if err == nil {

@@ -35,8 +35,13 @@ type restartScenario struct {
 	printErr          error
 	bootoutErr        error
 	bootstrapFailures int
-	refreshErr        error
-	settle            time.Duration
+	// loadedChanges makes launchd answer the opposite from the second look on,
+	// as when the agent was loaded or unloaded during the wait for the lock.
+	loadedChanges bool
+	// secondPrintErr fails the second look at the service.
+	secondPrintErr error
+	refreshErr     error
+	settle         time.Duration
 	// cancelOn cancels the context of the run at this launchctl subcommand.
 	cancelOn string
 }
@@ -120,7 +125,7 @@ func runRestartScenario(t *testing.T, sc restartScenario) *restartRun {
 	t.Cleanup(cancel)
 	start := time.Date(2026, 3, 2, 9, 0, 0, 0, time.UTC)
 	now := start
-	bootstraps := 0
+	bootstraps, prints := 0, 0
 	goos := sc.goos
 	if goos == "" {
 		goos = "darwin"
@@ -139,10 +144,14 @@ func runRestartScenario(t *testing.T, sc restartScenario) *restartRun {
 			}
 			switch args[0] {
 			case "print":
+				prints++
 				if sc.printErr != nil {
 					return "Operation not permitted", sc.printErr
 				}
-				if !sc.loaded {
+				if sc.secondPrintErr != nil && prints == 2 {
+					return "Operation not permitted", sc.secondPrintErr
+				}
+				if loaded := sc.loaded != (sc.loadedChanges && prints > 1); !loaded {
 					return `Could not find service "dev.ticktack.agent" in domain for user gui: 501`,
 						errors.New("exit status 113")
 				}
@@ -205,7 +214,9 @@ func TestRunAgentRestart(t *testing.T) {
 		bootout   = "bootout gui/501/dev.ticktack.agent"
 		bootstrap = "bootstrap gui/501 {plist}"
 	)
-	reload := []string{printCall, "lock", "refresh", bootout, bootstrap, "release"}
+	// The lock covers the bootout only, with a second look at the service.
+	reload := []string{printCall, "lock", printCall, bootout, "release", "refresh", bootstrap}
+	retried := []string{printCall, "lock", printCall, bootout, "release", "refresh", bootstrap, bootstrap, bootstrap}
 	boom := errors.New("boom")
 
 	tests := []struct {
@@ -237,7 +248,7 @@ func TestRunAgentRestart(t *testing.T) {
 		{
 			name:    "state matches and not loaded",
 			sc:      restartScenario{state: "same"},
-			want:    []string{printCall, "lock", bootstrap, "release"},
+			want:    []string{printCall, "lock", printCall, "release", bootstrap},
 			wantLog: "agent restarted",
 		},
 		{
@@ -249,7 +260,27 @@ func TestRunAgentRestart(t *testing.T) {
 		{
 			name: "state differs and not loaded",
 			sc:   restartScenario{state: "differs"},
-			want: []string{printCall, "lock", "refresh", bootstrap, "release"},
+			want: []string{printCall, "lock", printCall, "release", "refresh", bootstrap},
+		},
+		{
+			name: "unloaded while waiting for the lock",
+			sc:   restartScenario{state: "differs", loaded: true, lockHeldFor: time.Minute, loadedChanges: true},
+			want: []string{printCall, "lock", printCall, "release", "refresh", bootstrap},
+			// The lock is taken after a minute of polling.
+			wantSlept: time.Minute,
+		},
+		{
+			name:      "loaded while waiting for the lock",
+			sc:        restartScenario{state: "differs", lockHeldFor: time.Minute, loadedChanges: true},
+			want:      reload,
+			wantSlept: time.Minute,
+		},
+		{
+			name:      "state of the service unknown after the lock wait",
+			sc:        restartScenario{state: "differs", loaded: true, secondPrintErr: boom},
+			want:      []string{printCall, "lock", printCall, "release"},
+			wantErr:   []string{"launchctl print"},
+			wantErrIs: boom,
 		},
 		{
 			name: "state file missing",
@@ -320,20 +351,20 @@ func TestRunAgentRestart(t *testing.T) {
 		{
 			name:      "bootout fails",
 			sc:        restartScenario{state: "differs", loaded: true, bootoutErr: boom},
-			want:      []string{printCall, "lock", "refresh", bootout, "release"},
+			want:      []string{printCall, "lock", printCall, bootout, "release"},
 			wantErr:   []string{"launchctl bootout"},
 			wantErrIs: boom,
 		},
 		{
 			name:      "bootstrap fails twice",
 			sc:        restartScenario{state: "differs", loaded: true, bootstrapFailures: 2},
-			want:      []string{printCall, "lock", "refresh", bootout, bootstrap, bootstrap, bootstrap, "release"},
+			want:      retried,
 			wantSlept: 2 * restartPoll,
 		},
 		{
 			name:      "bootstrap fails three times",
 			sc:        restartScenario{state: "differs", loaded: true, bootstrapFailures: 3},
-			want:      []string{printCall, "lock", "refresh", bootout, bootstrap, bootstrap, bootstrap, "release"},
+			want:      retried,
 			wantErr:   []string{"ticktack init", "Input/output error"},
 			wantSlept: 2 * restartPoll,
 		},
@@ -347,7 +378,7 @@ func TestRunAgentRestart(t *testing.T) {
 		{
 			name: "refresh and bootstrap fail",
 			sc:   restartScenario{state: "differs", loaded: true, refreshErr: boom, bootstrapFailures: 3},
-			want: []string{printCall, "lock", "refresh", bootout, bootstrap, bootstrap, bootstrap, "release"},
+			want: retried,
 			// Both failures are reported.
 			wantErr:   []string{"refresh", "ticktack init"},
 			wantErrIs: boom,
