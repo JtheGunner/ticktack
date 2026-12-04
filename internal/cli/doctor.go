@@ -388,6 +388,11 @@ func agentPlistPath(home string) string {
 	return filepath.Join(home, "Library", "LaunchAgents", launchd.Label+".plist")
 }
 
+// updaterPlistPath is where the update job is installed.
+func updaterPlistPath(home string) string {
+	return filepath.Join(home, "Library", "LaunchAgents", launchd.UpdaterLabel+".plist")
+}
+
 func checkAgent(ctx context.Context, deps doctorDeps) checkResult {
 	if deps.GOOS != "darwin" {
 		return skipResult(msgCheckAgent, msgAgentNotMac)

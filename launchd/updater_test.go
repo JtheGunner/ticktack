@@ -2,6 +2,7 @@ package launchd
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -175,6 +176,48 @@ func TestWatchPathsFor(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := WatchPathsFor(tt.binary); !slices.Equal(got, tt.want) {
 				t.Errorf("WatchPathsFor(%q) = %q, want %q", tt.binary, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestParseUpdaterPlist(t *testing.T) {
+	full := UpdaterParams{
+		Binary: "/a&b/ticktack", LogPath: "/log", ZDotDir: "/z", ConfigHome: "/c", DataHome: "/d",
+		StateHome: "/s", WatchPaths: []string{"/w", "/v"},
+	}
+	rendered, err := RenderUpdaterPlist(full)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent, err := RenderAgentPlist(Params{Binary: "/bin/ticktack", LogPath: "/log"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name    string
+		plist   string
+		want    UpdaterParams
+		wantErr bool
+	}{
+		{name: "rendered plist", plist: rendered, want: full},
+		{name: "agent plist", plist: agent, wantErr: true},
+		{name: "truncated", plist: "<plist><dict>", wantErr: true},
+		{
+			name: "no log path",
+			plist: "<plist><dict><key>ProgramArguments</key><array><string>/bin/sh</string><string>-c</string>" +
+				"<string>x</string><string>/bin/t</string></array></dict></plist>",
+			wantErr: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := ParseUpdaterPlist([]byte(tt.plist))
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("parsed %#v, want %#v", got, tt.want)
 			}
 		})
 	}

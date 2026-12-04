@@ -74,8 +74,7 @@ func defaultRestartDeps(cmd *cobra.Command) restartDeps {
 		AcquireLock: acquireBookingLock,
 		Sleep:       sleepContext,
 		Now:         time.Now,
-		// No installed file needs an update yet.
-		Refresh: func() error { return nil },
+		Refresh:     func() error { return refreshForAgent(doctor.Home, doctor.ZDotDir) },
 		// A result that cannot be printed has nowhere else to go.
 		Logf: func(format string, args ...any) { _, _ = fmt.Fprintf(out, format+"\n", args...) },
 	}

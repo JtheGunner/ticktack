@@ -49,12 +49,8 @@ func RenderUpdaterPlist(p UpdaterParams) (string, error) {
 	for i := range escaped.WatchPaths {
 		fields = append(fields, &escaped.WatchPaths[i])
 	}
-	for _, field := range fields {
-		value, err := escapeXML(*field)
-		if err != nil {
-			return "", err
-		}
-		*field = value
+	if err := escapeAll(fields); err != nil {
+		return "", err
 	}
 	tmpl, err := template.New("updater").Parse(updaterTemplate)
 	if err != nil {
@@ -71,6 +67,27 @@ func RenderUpdaterPlist(p UpdaterParams) (string, error) {
 // XML escapes resolved.
 func UpdaterTarget(plist []byte) (string, error) {
 	return programArgument(plist, updaterTargetArgument)
+}
+
+// ParseUpdaterPlist reads the values an update job plist was rendered from,
+// with XML escapes resolved.
+func ParseUpdaterPlist(data []byte) (UpdaterParams, error) {
+	job, err := parseJob(data)
+	if err != nil {
+		return UpdaterParams{}, err
+	}
+	if len(job.arguments) <= updaterTargetArgument {
+		return UpdaterParams{}, ErrNoProgram
+	}
+	return UpdaterParams{
+		Binary:     job.arguments[updaterTargetArgument],
+		LogPath:    job.logPath,
+		ZDotDir:    job.environment["ZDOTDIR"],
+		ConfigHome: job.environment["XDG_CONFIG_HOME"],
+		DataHome:   job.environment["XDG_DATA_HOME"],
+		StateHome:  job.environment["XDG_STATE_HOME"],
+		WatchPaths: job.watchPaths,
+	}, nil
 }
 
 // WatchPathsFor returns the paths to watch to notice that the binary was

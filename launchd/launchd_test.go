@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"io"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -153,6 +154,68 @@ func TestProgramPath(t *testing.T) {
 			}
 			if got != tt.want {
 				t.Errorf("program = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestParseAgentPlistRoundTrip(t *testing.T) {
+	tests := []struct {
+		name   string
+		params Params
+	}{
+		{"binary and log only", Params{Binary: "/bin/ticktack", LogPath: "/log"}},
+		{"all values", Params{
+			Binary: "/opt/homebrew/opt/ticktack/bin/ticktack", LogPath: "/x/state/ticktack.log",
+			ConfigHome: "/x/config", DataHome: "/x/data", StateHome: "/x/state",
+			ExtraArgs: []string{"--interval", "1m"},
+		}},
+		{"values needing XML escapes", Params{
+			Binary: "/a&b/<ticktack>", LogPath: "/it's \"log\"", ConfigHome: "/x/<config>", DataHome: "/x/a&b",
+			ExtraArgs: []string{"--name", "a <b> & c", " padded ", ""},
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rendered, err := RenderAgentPlist(tt.params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := ParseAgentPlist([]byte(rendered))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, tt.params) {
+				t.Errorf("parsed %#v, want %#v", got, tt.params)
+			}
+		})
+	}
+}
+
+func TestParseAgentPlistRejectsWhatItCannotRenderAgain(t *testing.T) {
+	const log = "<key>StandardOutPath</key><string>/log</string>"
+	const run = "<string>/bin/t</string><string>agent</string>"
+	plist := func(arguments, rest string) string {
+		return "<plist><dict><key>ProgramArguments</key><array>" + arguments + "</array>" + rest + "</dict></plist>"
+	}
+	tests := []struct {
+		name  string
+		plist string
+	}{
+		{"not XML", "plist"},
+		{"no dictionary", "<plist></plist>"},
+		{"truncated", "<plist><dict><key>ProgramArguments</key><array>" + run},
+		{"no program arguments", "<plist><dict>" + log + "</dict></plist>"},
+		{"empty program", plist("<string></string><string>agent</string>", log)},
+		{"another subcommand", plist("<string>/bin/t</string><string>sync</string>", log)},
+		{"program without subcommand", plist("<string>/bin/t</string>", log)},
+		{"argument that is no string", plist(run+"<integer>1</integer>", log)},
+		{"no log path", plist(run, "")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got, err := ParseAgentPlist([]byte(tt.plist)); err == nil {
+				t.Errorf("parsed %#v, want an error", got)
 			}
 		})
 	}

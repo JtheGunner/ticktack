@@ -25,4 +25,9 @@ const (
 	msgAgentRestartLockTimeout     = "agent not restarted after waiting %s: %w"
 	msgAgentRestartRefreshFailed   = "refresh installed files: %w"
 	msgAgentRestartBootstrapFailed = "agent not loaded, run `ticktack init`: launchctl bootstrap: %w: %s"
+
+	msgRefreshAmbiguousMarkers = "the markers of the managed block are not one begin line followed by " +
+		"one end line; left unchanged, fix the file by hand"
+	msgRefreshSharedFile = "used as the startup file of more than one shell; left unchanged, " +
+		"run `ticktack init`"
 )
