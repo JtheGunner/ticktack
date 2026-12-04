@@ -37,6 +37,7 @@ func newAgentCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().DurationVar(&interval, "interval", presence.DefaultInterval, msgAgentIntervalFlag)
+	cmd.AddCommand(newAgentRestartCommand())
 	return cmd
 }
 

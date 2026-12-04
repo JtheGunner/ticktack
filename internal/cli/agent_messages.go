@@ -5,3 +5,24 @@ const (
 	msgAgentAgentShort   = "Run the presence agent in the foreground"
 	msgAgentIntervalFlag = "sampling interval"
 )
+
+// Help texts, results and errors of `agent restart`.
+const (
+	msgAgentRestartShort = "Reload the launchd agent after an upgrade"
+	msgAgentRestartLong  = "Reloads the launchd agent when it does not run the installed binary, and loads " +
+		"it when it is not loaded. It waits for a running booking run to finish first. macOS only."
+	msgAgentRestartSettleFlag = "wait this long before looking, so that an upgrade in progress can finish"
+
+	msgAgentRestartSettleNegative = "--settle must not be negative"
+	msgAgentRestartNotMac         = "agent restart: the launchd agent is macOS-only; nothing to do"
+	msgAgentRestartNoHome         = "cannot determine the home directory"
+	msgAgentRestartNotInstalled   = "agent restart: agent not installed (no plist at %s)"
+	msgAgentRestartStateBad       = "agent restart: recorded agent binary not readable: %s"
+	msgAgentRestartDone           = "agent restart: agent restarted"
+
+	msgAgentRestartPlistBad        = "read agent plist %s (run `ticktack init`): %w"
+	msgAgentRestartProgramMissing  = "agent program still missing after %s; agent left alone: %w"
+	msgAgentRestartLockTimeout     = "agent not restarted after waiting %s: %w"
+	msgAgentRestartRefreshFailed   = "refresh installed files: %w"
+	msgAgentRestartBootstrapFailed = "agent not loaded, run `ticktack init`: launchctl bootstrap: %w: %s"
+)
