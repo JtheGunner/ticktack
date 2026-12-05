@@ -130,7 +130,7 @@ Then add `fpath=(~/.zfunc $fpath)` to `~/.zshrc` before `compinit` and open a ne
 | 🔑 | YouTrack token | OS keychain |
 | 📜 | Log file with its backup (`.1`), throttle state (`.throttle`) and temporary files | `~/.local/state/ticktack/ticktack.log` (or under `XDG_STATE_HOME`) |
 | 🔎 | Title probe status file (`title-status.json`) and temporary files of an interrupted write | `~/.local/state/ticktack/` (or under `XDG_STATE_HOME`) |
-| 🗒️ | State files of the agent (`agent-state.json`, `title-notice.json`) | `~/.local/state/ticktack/` (or under `XDG_STATE_HOME`) |
+| 🗒️ | State files of the agent (`agent-state.json`, `refresh-state.json`, `title-notice.json`) | `~/.local/state/ticktack/` (or under `XDG_STATE_HOME`) |
 
 The config file, the database and the binary stay. A step that fails is reported, the other steps still run, and the command exits non-zero; running it again is safe. If launchd cannot tell whether a job is loaded, that counts as a failure too (its plist is still removed, so the job does not start at the next login). Shells that are already open keep the hook until you restart them.
 
@@ -183,13 +183,13 @@ Only what is already installed is rewritten. Your config file is never touched (
 
 A rewritten definition takes the values of the new version: a changed value of a setting ticktack writes itself, such as `StartInterval` or `KeepAlive`, is overwritten.
 
-A refresh can be refused. The agent still starts. The refusal is written to the log (`ticktack.log`), `ticktack doctor` reports it, and it is not retried before the next upgrade:
+A refresh can be refused. The agent still starts. The refusal is written to the log (`ticktack.log`), `ticktack doctor` reports it, and it is not retried before the next upgrade. The `doctor` warning stays until `ticktack init` or the next upgrade refreshes the files again, even after a fix by hand:
 
 | Refused because | Fix |
 |---|---|
-| A job definition holds settings of your own that a rewrite would drop. | `ticktack init` replaces the definition without them. To keep them, update the file by hand. |
+| A job definition holds settings of your own that a rewrite would drop. | `ticktack init` replaces the definition without them. To keep them, update the file by hand; the `doctor` warning then stays, and comes back after later upgrades. |
 | The ticktack block in a startup file is broken: it needs exactly one begin and one end marker, in this order, each on its own line. | Repair the markers by hand, then run `ticktack init`. |
-| One startup file serves more than one shell, for example through a symlink. | `ticktack init` writes the hook of the shell you run it for. |
+| One startup file serves more than one shell, for example through a symlink. | Give each shell its own startup file, then run `ticktack init`. While the file stays shared, `ticktack init` writes the hook of the shell you run it for, and the warning comes back after every upgrade. |
 
 ### What you have to do
 

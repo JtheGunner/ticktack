@@ -63,7 +63,7 @@ const (
 	msgUpdaterTargetMissing   = "plist runs %s, which does not exist"
 	msgUpdaterTargetDiffers   = "plist runs %s, while the agent runs %s"
 	msgUpdaterRefreshFailed   = "the last upgrade did not refresh every installed file: %s"
-	msgUpdaterRefreshFix      = "run `ticktack init`, or update the named file by hand"
+	msgUpdaterRefreshFix      = "fix what is named, then run `ticktack init`; README \"Upgrading\" lists what to do for each refusal"
 	msgUpdaterFix             = "run `ticktack init` and keep the agent step"
 
 	msgCheckToken        = "token"
