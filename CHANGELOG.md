@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Upgrades apply themselves. `ticktack init` also installs an update job (`dev.ticktack.updater`) that runs at login, hourly and when the install location changes. After an upgrade it restarts the agent and refreshes the installed shell hook block and job definitions. A refused refresh (settings of your own in a job definition, a broken ticktack block in a startup file) is written to the log. `ticktack uninstall` removes the job and the state files of the agent. Coming from an earlier version, run `ticktack init` once.
+- Upgrades apply themselves. `ticktack init` also installs an update job (`dev.ticktack.updater`) that runs at login, hourly and when the install location changes. After an upgrade it restarts the agent and refreshes the installed shell hook block and job definitions, always through the newly installed binary. A refused refresh (settings of your own in a job definition, a broken ticktack block in a startup file) is written to the log. `ticktack uninstall` removes the job and the state files of the agent. Coming from an earlier version, run `ticktack init` once.
 - `ticktack agent restart` reloads the launchd agent when it does not run the installed binary or is not loaded, after any running booking run (`--settle` waits first).
 - When macOS denies the agent reading window titles, it opens the Accessibility settings and shows a notification, once per version.
 - The Homebrew formula shows a quick start after install and upgrade, and names `ticktack init` when the setup or the update job is missing.

@@ -44,11 +44,18 @@ type restartScenario struct {
 	settle         time.Duration
 	// cancelOn cancels the context of the run at this launchctl subcommand.
 	cancelOn string
+	// running is the binary of the restart itself: "" for the program of the
+	// plist, "other" for another binary, "unknown" when it cannot be read.
+	running string
+	// handedOff marks a restart that another binary already handed over.
+	handedOff bool
+	execErr   error
 }
 
 // restartRun records what one run did.
 type restartRun struct {
-	// trace lists the launchctl calls, the lock and the refresh in order.
+	// trace lists the launchctl calls, the lock, the refresh and the exec in
+	// order.
 	trace   []string
 	logs    []string
 	slept   time.Duration
@@ -198,6 +205,20 @@ func runRestartScenario(t *testing.T, sc restartScenario) *restartRun {
 			return nil
 		},
 		Now: func() time.Time { return now },
+		Running: func() (agentstate.Identity, error) {
+			switch sc.running {
+			case "other":
+				return agentstate.Identity{Path: filepath.Join(dir, "Cellar", "old", "ticktack"), Size: 1}, nil
+			case "unknown":
+				return agentstate.Identity{}, errors.New("executable unknown")
+			}
+			return agentstate.Of(run.program)
+		},
+		HandedOff: sc.handedOff,
+		Exec: func(program string, args []string) error {
+			run.trace = append(run.trace, "exec "+strings.Join(append([]string{program}, args...), " "))
+			return sc.execErr
+		},
 		Refresh: func() error {
 			run.trace = append(run.trace, "refresh")
 			return sc.refreshErr
@@ -213,6 +234,7 @@ func TestRunAgentRestart(t *testing.T) {
 		printCall = "print gui/501/dev.ticktack.agent"
 		bootout   = "bootout gui/501/dev.ticktack.agent"
 		bootstrap = "bootstrap gui/501 {plist}"
+		handOff   = "exec {program} agent restart"
 	)
 	// The lock covers the bootout only, with a second look at the service.
 	reload := []string{printCall, "lock", printCall, bootout, "release", "refresh", bootstrap}
@@ -385,6 +407,36 @@ func TestRunAgentRestart(t *testing.T) {
 			wantSlept: 2 * restartPoll,
 		},
 		{
+			// An upgrade starts the update job before it moves the link to the
+			// new binary, so the old binary runs the restart. It hands over to
+			// the installed one and does nothing itself.
+			name:    "restart run by another binary",
+			sc:      restartScenario{state: "differs", loaded: true, running: "other", settle: 30 * time.Second},
+			want:    []string{handOff},
+			wantLog: "handing the restart over",
+			// The installed binary restarts without a second settle.
+			wantSlept: 30 * time.Second,
+		},
+		{
+			name:      "hand-over fails",
+			sc:        restartScenario{state: "differs", loaded: true, running: "other", execErr: boom},
+			want:      []string{handOff},
+			wantErr:   []string{"installed binary"},
+			wantErrIs: boom,
+		},
+		{
+			// A restart that was handed over never hands over again.
+			name: "restart already handed over",
+			sc:   restartScenario{state: "differs", loaded: true, running: "other", handedOff: true},
+			want: reload,
+		},
+		{
+			name:    "own binary unknown",
+			sc:      restartScenario{state: "differs", loaded: true, running: "unknown"},
+			want:    reload,
+			wantLog: "executable unknown",
+		},
+		{
 			// A signal must not leave the agent booted out.
 			name: "cancelled during bootout",
 			sc:   restartScenario{state: "differs", loaded: true, cancelOn: "bootout"},
@@ -397,7 +449,7 @@ func TestRunAgentRestart(t *testing.T) {
 
 			want := make([]string, len(tt.want))
 			for i, entry := range tt.want {
-				want[i] = strings.ReplaceAll(entry, "{plist}", run.plist)
+				want[i] = strings.NewReplacer("{plist}", run.plist, "{program}", run.program).Replace(entry)
 			}
 			if !slices.Equal(run.trace, want) {
 				t.Errorf("trace = %q, want %q", run.trace, want)

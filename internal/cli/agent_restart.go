@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -24,6 +25,9 @@ const (
 	// restartLockWait is how long a running booking run is waited for.
 	restartLockWait   = 10 * time.Minute
 	bootstrapAttempts = 3
+	// restartHandedOffEnv is set in the environment of a restart that another
+	// binary handed over, so that it never hands over again.
+	restartHandedOffEnv = "TICKTACK_RESTART_HANDED_OFF"
 )
 
 // restartDeps holds everything `agent restart` touches outside of pure logic.
@@ -41,6 +45,14 @@ type restartDeps struct {
 	// Sleep waits for d and returns early with an error once ctx is done.
 	Sleep func(ctx context.Context, d time.Duration) error
 	Now   func() time.Time
+	// Running returns the identity the binary of this process had when it
+	// started, before an upgrade could move a link to another one.
+	Running func() (agentstate.Identity, error)
+	// HandedOff tells that another binary handed this restart over.
+	HandedOff bool
+	// Exec replaces this process with program run with args. It returns only
+	// when that fails.
+	Exec func(program string, args []string) error
 	// Refresh updates the installed files before an upgraded agent starts.
 	Refresh func() error
 	Logf    func(format string, args ...any)
@@ -74,10 +86,22 @@ func defaultRestartDeps(cmd *cobra.Command) restartDeps {
 		AcquireLock: acquireBookingLock,
 		Sleep:       sleepContext,
 		Now:         time.Now,
-		Refresh:     func() error { return refreshForAgent(doctor.Home, doctor.ZDotDir) },
+		// Read now, before the settle: an upgrade moves the link the
+		// executable path leads through.
+		Running:   identityAtStart(os.Executable),
+		HandedOff: os.Getenv(restartHandedOffEnv) != "",
+		Exec:      execHandedOff,
+		Refresh:   func() error { return refreshForAgent(doctor.Home, doctor.ZDotDir) },
 		// A result that cannot be printed has nowhere else to go.
 		Logf: func(format string, args ...any) { _, _ = fmt.Fprintf(out, format+"\n", args...) },
 	}
+}
+
+// execHandedOff replaces this process with program run with args and marks the
+// restart as handed over in its environment.
+func execHandedOff(program string, args []string) error {
+	env := append(os.Environ(), restartHandedOffEnv+"=1")
+	return syscall.Exec(program, append([]string{program}, args...), env)
 }
 
 // sleepContext waits for d. It returns the error of ctx when ctx ends first.
@@ -129,6 +153,17 @@ func runAgentRestart(ctx context.Context, deps restartDeps, settle time.Duration
 	if err := waitForProgram(ctx, deps, program); err != nil {
 		return err
 	}
+	handOff, err := shouldHandOff(deps, program)
+	if err != nil {
+		return err
+	}
+	if handOff {
+		deps.Logf(msgAgentRestartHandOff, SanitizeForTerminal(program))
+		if err := deps.Exec(program, []string{"agent", "restart"}); err != nil {
+			return fmt.Errorf(msgAgentRestartHandOffFailed, program, err)
+		}
+		return nil
+	}
 	stale, err := agentIsStale(deps.StatePath, program, func(err error) {
 		deps.Logf(msgAgentRestartStateBad, SanitizeForTerminal(err.Error()))
 	})
@@ -161,6 +196,27 @@ func runAgentRestart(ctx context.Context, deps restartDeps, settle time.Duration
 	}
 	deps.Logf("%s", msgAgentRestartDone)
 	return refreshErr
+}
+
+// shouldHandOff reports whether the restart belongs to the installed program
+// because this process runs another binary. An upgrade starts the update job
+// before it moves the link to the new binary, and only the new binary refreshes
+// the installed files to its own version. A restart that was handed over never
+// hands over again, so the two binaries cannot hand it back and forth.
+func shouldHandOff(deps restartDeps, program string) (bool, error) {
+	if deps.HandedOff {
+		return false, nil
+	}
+	running, err := deps.Running()
+	if err != nil {
+		deps.Logf(msgAgentRestartRunningUnknown, SanitizeForTerminal(err.Error()))
+		return false, nil
+	}
+	installed, err := agentstate.Of(program)
+	if err != nil {
+		return false, err
+	}
+	return !running.Same(installed), nil
 }
 
 // waitForProgram waits until the program of the agent plist exists.

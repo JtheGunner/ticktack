@@ -159,7 +159,7 @@ The update job waits 30 seconds before it restarts the agent, so run `ticktack d
 
 ### What applies itself
 
-The update job runs at login, once an hour and when the install location changes. It runs `ticktack agent restart --settle 30s`, so an upgrade has 30 seconds to finish first. This works for a Homebrew install and for a binary you replace in place.
+The update job runs at login, once an hour and when the install location changes. It runs `ticktack agent restart --settle 30s`, so an upgrade has 30 seconds to finish first. This works for a Homebrew install and for a binary you replace in place. When the job was started from the old version, it hands the restart over to the installed binary, so the new version does the steps below.
 
 When the agent does not run the installed binary, the restart:
 

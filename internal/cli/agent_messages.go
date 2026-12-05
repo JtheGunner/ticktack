@@ -30,6 +30,9 @@ const (
 	msgAgentRestartProgramMissing  = "agent program still missing after %s; agent left alone: %w"
 	msgAgentRestartLockTimeout     = "agent not restarted after waiting %s: %w"
 	msgAgentRestartRefreshFailed   = "refresh installed files: %w"
+	msgAgentRestartHandOff         = "handing the restart over to the installed binary %s"
+	msgAgentRestartHandOffFailed   = "agent not restarted, cannot start the installed binary %s: %w"
+	msgAgentRestartRunningUnknown  = "cannot tell which binary runs this restart (%s); restarting with it"
 	msgAgentRestartBootstrapFailed = "agent not loaded, run `ticktack init`: %w"
 
 	msgRefreshAmbiguousMarkers = "the markers of the managed block are not one begin line followed by " +
