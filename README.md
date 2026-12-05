@@ -97,7 +97,7 @@ Rerun `ticktack init` (it is safe to repeat) after moving the binary or changing
 
 `ticktack doctor` checks both jobs:
 
-- **`launchd agent`:** the program named in the agent definition exists, is the binary you are running and is the one the running agent was started from, and the agent stored a presence sample recently. For a stale agent it points to `ticktack agent restart`.
+- **`launchd agent`:** the program named in the agent definition exists, is the binary you are running and is the one the running agent was started from, and the agent stored a presence sample recently. For a stale agent it says to wait a minute for the update job or to run `ticktack agent restart`.
 - **`update job`:** its definition is installed and runs the same binary as the agent. The line is skipped without an agent. `doctor` does not ask launchd whether the update job is loaded.
 
 `ticktack doctor` does not compare the directories in the job definitions with your current environment.

@@ -409,7 +409,8 @@ func TestCheckAgentReportsAStaleAgent(t *testing.T) {
 			},
 			wantStatus: statusFail,
 			wantDetail: "older binary",
-			wantHint:   "ticktack agent restart",
+			// A restart by hand during the settle of the update job races it.
+			wantHint: "wait a minute for the update job, or run `ticktack agent restart`",
 		},
 		{
 			name: "stale agent is reported while paused",

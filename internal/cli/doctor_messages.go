@@ -47,7 +47,7 @@ const (
 	msgAgentStale        = "the agent may still run an older binary than %s"
 	msgAgentStateBad     = "the agent may still run an older binary than %s: %v"
 	msgAgentStaleUnknown = "cannot tell which binary the agent runs: %v"
-	msgAgentStaleFix     = "run `ticktack agent restart` to load the installed binary"
+	msgAgentStaleFix     = "wait a minute for the update job, or run `ticktack agent restart`"
 
 	msgAgentNoSample    = "plist present, but no presence sample in the last %s"
 	msgAgentNoSampleFix = "load the agent with `launchctl bootstrap gui/%d %s` or rerun `ticktack init`; check the log file"
