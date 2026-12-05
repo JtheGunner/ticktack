@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `ticktack doctor` reports an agent that may still run an older binary, and has a new `update job` line that fails when the job is missing or runs another binary than the agent. The fix for denied window titles now says to switch on the entry of the new version.
 
+### Fixed
+
+- `ticktack init` and `ticktack uninstall` no longer cut text of your own out of a startup file whose ticktack markers are ambiguous, for example a quoted begin marker or a second begin marker before the block. They leave the file unchanged and ask you to fix the markers by hand.
+
 ## [0.5.0] - 2026-12-04
 
 ### Added

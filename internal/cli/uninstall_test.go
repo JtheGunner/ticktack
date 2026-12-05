@@ -300,26 +300,38 @@ func TestUninstallRemovesTheBlockFromZDOTDIRAndEveryBashLoginFile(t *testing.T) 
 }
 
 func TestUninstallKeepsGoingAndFailsOnABrokenStep(t *testing.T) {
-	t.Run("unterminated block", func(t *testing.T) {
-		env, deps := newInstalledEnv(t, "")
-		broken := userRCLine + rcBlockBegin + "\nticktack hook\n"
-		if err := os.WriteFile(env.rc, []byte(broken), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		err := runUninstall(context.Background(), deps, true)
-		if !errors.Is(err, ErrUninstallIncomplete) {
-			t.Fatalf("err = %v, want ErrUninstallIncomplete\n%s", err, env.out)
-		}
-		if got := readFile(t, env.rc); got != broken {
-			t.Errorf("a broken rc file was rewritten: %q", got)
-		}
-		if fileExists(env.plist) || fileExists(env.log) {
-			t.Error("the remaining steps did not run")
-		}
-		if _, err := token.Get(); !errors.Is(err, token.ErrNotSet) {
-			t.Errorf("token step did not run: %v", err)
-		}
-	})
+	block := renderManagedBlock("ticktack hook")
+	for _, tt := range []struct {
+		name   string
+		broken string
+	}{
+		{"unterminated block", userRCLine + rcBlockBegin + "\nticktack hook\n"},
+		{"quoted begin marker before the block", userRCLine + "echo \"" + rcBlockBegin + "\"\n" + "mine\n" + block},
+		{"two begin markers", userRCLine + rcBlockBegin + "\nmine\n" + block},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			env, deps := newInstalledEnv(t, "")
+			if err := os.WriteFile(env.rc, []byte(tt.broken), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			err := runUninstall(context.Background(), deps, true)
+			if !errors.Is(err, ErrUninstallIncomplete) {
+				t.Fatalf("err = %v, want ErrUninstallIncomplete\n%s", err, env.out)
+			}
+			if got := readFile(t, env.rc); got != tt.broken {
+				t.Errorf("a broken rc file was rewritten: %q", got)
+			}
+			if !strings.Contains(env.out.String(), "by hand") {
+				t.Errorf("output does not ask to fix the file by hand:\n%s", env.out)
+			}
+			if fileExists(env.plist) || fileExists(env.log) {
+				t.Error("the remaining steps did not run")
+			}
+			if _, err := token.Get(); !errors.Is(err, token.ErrNotSet) {
+				t.Errorf("token step did not run: %v", err)
+			}
+		})
+	}
 	t.Run("keychain failure", func(t *testing.T) {
 		env, deps := newInstalledEnv(t, "")
 		deps.DeleteToken = func() error { return errors.New("keychain locked") }
@@ -666,6 +678,16 @@ func TestRemoveManagedBlock(t *testing.T) {
 		{name: "blank line before later content stays", content: "a\n\n" + block + "b\n", want: "a\n\nb\n", removed: true},
 		{name: "end marker without newline", content: "a\n" + strings.TrimSuffix(block, "\n"), want: "a\n", removed: true},
 		{name: "begin without end", content: "a\n" + rcBlockBegin + "\nhook\n", wantErr: true},
+		{name: "indented markers", content: "a\n  " + rcBlockBegin + "\nhook\n\t" + rcBlockEnd + "\nb\n", want: "a\n  b\n", removed: true},
+		// A block with CRLF line ends is removed up to its end marker; the CRLF
+		// after the marker stays.
+		{name: "CRLF line ends", content: "a\r\n" + rcBlockBegin + "\r\nhook\r\n" + rcBlockEnd + "\r\nb\r\n", want: "a\r\n\r\nb\r\n", removed: true},
+		{name: "blanks after the markers", content: "a\n" + rcBlockBegin + " \nhook\n" + rcBlockEnd + "\t\r\nb\n", want: "a\n\t\r\nb\n", removed: true},
+		{name: "quoted begin marker before the block", content: "echo \"" + rcBlockBegin + "\"\nmine\n" + block, wantErr: true},
+		{name: "two begin markers", content: rcBlockBegin + "\nmine\n" + block, wantErr: true},
+		{name: "two blocks", content: block + block, wantErr: true},
+		{name: "end before begin", content: rcBlockEnd + "\n" + rcBlockBegin + "\nhook\n", wantErr: true},
+		{name: "text after the end marker", content: rcBlockBegin + "\nhook\n" + rcBlockEnd + " mine\n", wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

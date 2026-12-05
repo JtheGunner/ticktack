@@ -346,18 +346,70 @@ func TestInitHookReplacesBlockInPlaceAndKeepsModeAndSymlink(t *testing.T) {
 }
 
 func TestInitHookRefusesBrokenBlock(t *testing.T) {
-	env := newTestEnv(t, "", "")
-	rc := filepath.Join(env.home, ".zshrc")
-	broken := rcBlockBegin + "\nno end marker\n"
-	if err := os.WriteFile(rc, []byte(broken), 0o644); err != nil {
-		t.Fatal(err)
+	block := renderManagedBlock("old hook")
+	for _, tt := range []struct {
+		name   string
+		broken string
+	}{
+		{"no end marker", rcBlockBegin + "\nno end marker\n"},
+		{"quoted begin marker before the block", "echo \"" + rcBlockBegin + "\"\nmine\n" + block},
+		{"two begin markers", rcBlockBegin + "\nmine\n" + block},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			env := newTestEnv(t, "", "")
+			rc := filepath.Join(env.home, ".zshrc")
+			if err := os.WriteFile(rc, []byte(tt.broken), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			var out bytes.Buffer
+			opts := initOptions{Yes: true, SkipConfig: true, SkipToken: true, SkipAgent: true}
+			if err := runInit(context.Background(), env.deps, opts, &out); !errors.Is(err, ErrInitIncomplete) {
+				t.Fatalf("err = %v, want ErrInitIncomplete", err)
+			}
+			if readFile(t, rc) != tt.broken {
+				t.Error("file with a broken block was modified")
+			}
+			if !strings.Contains(out.String(), "by hand") {
+				t.Errorf("output does not ask to fix the file by hand:\n%s", out.String())
+			}
+		})
 	}
-	opts := initOptions{Yes: true, SkipConfig: true, SkipToken: true, SkipAgent: true}
-	if err := runInit(context.Background(), env.deps, opts, &bytes.Buffer{}); !errors.Is(err, ErrInitIncomplete) {
-		t.Fatalf("err = %v, want ErrInitIncomplete", err)
+}
+
+func TestUpsertManagedBlock(t *testing.T) {
+	block := renderManagedBlock("new hook")
+	old := renderManagedBlock("old hook")
+	tests := []struct {
+		name    string
+		content string
+		want    string
+		wantErr bool
+	}{
+		{name: "empty file", content: "", want: block},
+		{name: "no block", content: "a", want: "a\n\n" + block},
+		{name: "block replaced in place", content: "a\n" + old + "b\n", want: "a\n" + block + "b\n"},
+		{name: "end marker without newline", content: "a\n" + strings.TrimSuffix(old, "\n"), want: "a\n" + block},
+		{name: "indented markers", content: "  " + rcBlockBegin + "\nold\n\t" + rcBlockEnd + "\nb\n", want: "  " + block + "b\n"},
+		// A block with CRLF line ends is replaced up to its end marker; the CRLF
+		// after the marker stays.
+		{name: "CRLF line ends", content: "a\r\n" + rcBlockBegin + "\r\nold\r\n" + rcBlockEnd + "\r\nb\r\n", want: "a\r\n" + block + "\r\nb\r\n"},
+		{name: "blanks after the markers", content: "a\n" + rcBlockBegin + " \nold\n" + rcBlockEnd + "\t\r\nb\n", want: "a\n" + block + "\t\r\nb\n"},
+		{name: "begin without end", content: rcBlockBegin + "\nold\n", wantErr: true},
+		{name: "quoted begin marker before the block", content: "echo \"" + rcBlockBegin + "\"\nmine\n" + old, wantErr: true},
+		{name: "two begin markers", content: rcBlockBegin + "\nmine\n" + old, wantErr: true},
+		{name: "two blocks", content: old + old, wantErr: true},
+		{name: "end before begin", content: rcBlockEnd + "\n" + rcBlockBegin + "\nold\n", wantErr: true},
 	}
-	if readFile(t, rc) != broken {
-		t.Error("file with a broken block was modified")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := upsertManagedBlock(tt.content, block)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
+			}
+			if !tt.wantErr && got != tt.want {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 
