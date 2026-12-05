@@ -39,10 +39,11 @@ type uninstallDeps struct {
 	TitleStatusPath func() (string, error)
 	// AgentStatePath and TitleNoticePath return the state files of the agent:
 	// the binary it runs and the title permission notice it gave.
-	AgentStatePath  func() (string, error)
-	TitleNoticePath func() (string, error)
-	In              io.Reader
-	Out             io.Writer
+	AgentStatePath   func() (string, error)
+	TitleNoticePath  func() (string, error)
+	RefreshStatePath func() (string, error)
+	In               io.Reader
+	Out              io.Writer
 	// Render styles the output; the zero value renders plain text.
 	Render render.Renderer
 }
@@ -73,12 +74,13 @@ func defaultUninstallDeps(cmd *cobra.Command) uninstallDeps {
 		DeleteToken: token.Delete,
 		LogPath:     paths.LogPath,
 
-		TitleStatusPath: paths.TitleStatusPath,
-		AgentStatePath:  paths.AgentStatePath,
-		TitleNoticePath: paths.TitleNoticePath,
-		In:              cmd.InOrStdin(),
-		Out:             cmd.OutOrStdout(),
-		Render:          doctor.Render,
+		TitleStatusPath:  paths.TitleStatusPath,
+		AgentStatePath:   paths.AgentStatePath,
+		TitleNoticePath:  paths.TitleNoticePath,
+		RefreshStatePath: paths.RefreshStatePath,
+		In:               cmd.InOrStdin(),
+		Out:              cmd.OutOrStdout(),
+		Render:           doctor.Render,
 	}
 }
 
@@ -162,7 +164,7 @@ func uninstallPrompt(deps uninstallDeps) string {
 			}
 		}
 	}
-	for _, statePath := range []func() (string, error){deps.AgentStatePath, deps.TitleNoticePath} {
+	for _, statePath := range []func() (string, error){deps.AgentStatePath, deps.TitleNoticePath, deps.RefreshStatePath} {
 		if path, err := statePath(); err == nil && fileExists(path) {
 			lines = append(lines, fmt.Sprintf(msgUninstallPromptState, SanitizeForTerminal(path)))
 		}
@@ -296,7 +298,7 @@ func (r *uninstallRun) titleStatusStep() {
 // stateStep removes the state files of the agent. It runs after the agent is
 // unloaded, which would write them again.
 func (r *uninstallRun) stateStep() {
-	for _, statePath := range []func() (string, error){r.deps.AgentStatePath, r.deps.TitleNoticePath} {
+	for _, statePath := range []func() (string, error){r.deps.AgentStatePath, r.deps.TitleNoticePath, r.deps.RefreshStatePath} {
 		path, err := statePath()
 		if err != nil {
 			r.say(render.StatusFail, msgUninstallStateFailed, SanitizeForTerminal(err.Error()))

@@ -49,6 +49,10 @@ func LogPath() (string, error) { return inDir(StateDir, "ticktack.log") }
 // binary it runs.
 func AgentStatePath() (string, error) { return inDir(StateDir, "agent-state.json") }
 
+// RefreshStatePath returns the path of the file that records for which binary
+// the installed files were last refreshed.
+func RefreshStatePath() (string, error) { return inDir(StateDir, "refresh-state.json") }
+
 // TitleNoticePath returns the path of the file that records the window title
 // permission notice already given.
 func TitleNoticePath() (string, error) { return inDir(StateDir, "title-notice.json") }

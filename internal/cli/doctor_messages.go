@@ -62,6 +62,8 @@ const (
 	msgUpdaterNoPlist         = "launchd plist missing: %s; upgrades do not restart the agent"
 	msgUpdaterTargetMissing   = "plist runs %s, which does not exist"
 	msgUpdaterTargetDiffers   = "plist runs %s, while the agent runs %s"
+	msgUpdaterRefreshFailed   = "the last upgrade did not refresh every installed file: %s"
+	msgUpdaterRefreshFix      = "run `ticktack init`, or update the named file by hand"
 	msgUpdaterFix             = "run `ticktack init` and keep the agent step"
 
 	msgCheckToken        = "token"

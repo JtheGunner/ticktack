@@ -161,7 +161,16 @@ The update job waits 30 seconds before it restarts the agent, so run `ticktack d
 
 The update job runs at login, once an hour and when the install location changes. It runs `ticktack agent restart --settle 30s`, so an upgrade has 30 seconds to finish first. This works for a Homebrew install and for a binary you replace in place. When the job was started from the old version, it hands the restart over to the installed binary, so the new version does the steps below.
 
-When the agent does not run the installed binary, the restart:
+| | At an upgrade |
+|:--|:--|
+| 🔗 | **Linking and shell completion:** Homebrew links the binary and generates the completion files itself. |
+| 🐚 | **Shell hook:** refreshed by the update job. |
+| ▶️ | **launchd agent:** restarted by the update job. |
+| 🔐 | **macOS permissions:** the keychain token stays; window titles need your permission again (below). |
+| 🧾 | **Config:** never changed. |
+| 🗄️ | **Database:** schema changes apply by themselves when ticktack opens it. Nothing to do. |
+
+The files are refreshed once for every installed binary, also when the agent already runs it, for example after a login. When the agent does not run the installed binary, the restart:
 
 | | Step |
 |:--|:--|
@@ -172,7 +181,9 @@ When the agent does not run the installed binary, the restart:
 
 Only what is already installed is rewritten. Your config file is never touched (`ticktack config update` is described under Configuration). Shells that are already open keep the old hook until you restart them. The restart also loads an agent that is not loaded; to stop capture, use `ticktack pause`.
 
-A refresh can be refused. The agent still starts. The refusal is only written to the log (`ticktack.log`) and is not retried:
+A rewritten definition takes the values of the new version: a changed value of a setting ticktack writes itself, such as `StartInterval` or `KeepAlive`, is overwritten.
+
+A refresh can be refused. The agent still starts. The refusal is written to the log (`ticktack.log`), `ticktack doctor` reports it, and it is not retried before the next upgrade:
 
 | Refused because | Fix |
 |---|---|

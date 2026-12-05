@@ -28,6 +28,7 @@ type installedEnv struct {
 	*testEnv
 	rc, plist, log, config, db string
 	updater, state, notice     string
+	refresh                    string
 	out                        *bytes.Buffer
 }
 
@@ -63,7 +64,11 @@ func newInstalledEnv(t *testing.T, answers string) (*installedEnv, uninstallDeps
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{statePath, noticePath} {
+	refreshPath, err := paths.RefreshStatePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{statePath, noticePath, refreshPath} {
 		if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -86,6 +91,7 @@ func newInstalledEnv(t *testing.T, answers string) (*installedEnv, uninstallDeps
 		testEnv: env, rc: rc, plist: agentPlistPath(env.home), log: logPath,
 		config: cfgPath, db: dbPath, out: &bytes.Buffer{},
 		updater: updaterPlistPath(env.home), state: statePath, notice: noticePath,
+		refresh: refreshPath,
 	}
 	if !hasManagedBlock(readFile(t, rc)) || !fileExists(installed.plist) || !fileExists(installed.updater) ||
 		!env.fl.loaded[launchd.Label] || !env.fl.loaded[launchd.UpdaterLabel] {
@@ -103,12 +109,13 @@ func newInstalledEnv(t *testing.T, answers string) (*installedEnv, uninstallDeps
 		DeleteToken: token.Delete,
 		LogPath:     paths.LogPath,
 
-		TitleStatusPath: paths.TitleStatusPath,
-		AgentStatePath:  paths.AgentStatePath,
-		TitleNoticePath: paths.TitleNoticePath,
-		In:              strings.NewReader(answers),
-		Out:             installed.out,
-		Render:          render.Plain(),
+		TitleStatusPath:  paths.TitleStatusPath,
+		AgentStatePath:   paths.AgentStatePath,
+		TitleNoticePath:  paths.TitleNoticePath,
+		RefreshStatePath: paths.RefreshStatePath,
+		In:               strings.NewReader(answers),
+		Out:              installed.out,
+		Render:           render.Plain(),
 	}
 	return installed, deps
 }
@@ -137,7 +144,7 @@ func TestUninstallRemovesWhatInitInstalled(t *testing.T) {
 	if err := runUninstall(context.Background(), deps, true); err != nil {
 		t.Fatalf("uninstall: %v\n%s", err, env.out)
 	}
-	for _, path := range []string{env.plist, env.updater, env.log, env.state, env.notice} {
+	for _, path := range []string{env.plist, env.updater, env.log, env.state, env.notice, env.refresh} {
 		if fileExists(path) {
 			t.Errorf("%s still exists", path)
 		}
@@ -176,7 +183,7 @@ func TestUninstallAsksAndListsWhatItRemoves(t *testing.T) {
 			t.Fatal(err)
 		}
 		out := env.out.String()
-		for _, want := range []string{env.plist, env.updater, env.rc, env.log, env.state, env.notice, "keychain", "[y/N]"} {
+		for _, want := range []string{env.plist, env.updater, env.rc, env.log, env.state, env.notice, env.refresh, "keychain", "[y/N]"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("question does not mention %q:\n%s", want, out)
 			}

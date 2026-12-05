@@ -40,8 +40,11 @@ type restartDeps struct {
 	// Launchctl runs launchctl with args and returns its combined output.
 	Launchctl func(ctx context.Context, args ...string) (string, error)
 	// StatePath returns the path of the file naming the binary the agent runs.
-	StatePath   func() (string, error)
-	AcquireLock func() (func(), error)
+	StatePath func() (string, error)
+	// RefreshStatePath returns the path of the file naming the binary the
+	// installed files were last refreshed for.
+	RefreshStatePath func() (string, error)
+	AcquireLock      func() (func(), error)
 	// Sleep waits for d and returns early with an error once ctx is done.
 	Sleep func(ctx context.Context, d time.Duration) error
 	Now   func() time.Time
@@ -77,15 +80,16 @@ func defaultRestartDeps(cmd *cobra.Command) restartDeps {
 	doctor := defaultDoctorDeps(cmd)
 	out := cmd.OutOrStdout()
 	return restartDeps{
-		Home:        doctor.Home,
-		ZDotDir:     doctor.ZDotDir,
-		GOOS:        doctor.GOOS,
-		UID:         doctor.UID,
-		Launchctl:   runLaunchctl,
-		StatePath:   paths.AgentStatePath,
-		AcquireLock: acquireBookingLock,
-		Sleep:       sleepContext,
-		Now:         time.Now,
+		Home:             doctor.Home,
+		ZDotDir:          doctor.ZDotDir,
+		GOOS:             doctor.GOOS,
+		UID:              doctor.UID,
+		Launchctl:        runLaunchctl,
+		StatePath:        paths.AgentStatePath,
+		RefreshStatePath: paths.RefreshStatePath,
+		AcquireLock:      acquireBookingLock,
+		Sleep:            sleepContext,
+		Now:              time.Now,
 		// Read now, before the settle: an upgrade moves the link the
 		// executable path leads through.
 		Running:   identityAtStart(os.Executable),
@@ -120,8 +124,9 @@ func sleepContext(ctx context.Context, d time.Duration) error {
 }
 
 // runAgentRestart reloads the launchd agent when it does not run the installed
-// binary, and loads it when it is not loaded. It first waits settle, so that an
-// upgrade in progress can finish. The agent is left alone while its program is
+// binary, and loads it when it is not loaded. Once per installed binary it also
+// refreshes the installed files, whether or not the agent needs a reload. It
+// first waits settle, so that an upgrade in progress can finish. The agent is left alone while its program is
 // missing and while a booking run is active.
 func runAgentRestart(ctx context.Context, deps restartDeps, settle time.Duration) error {
 	if settle < 0 {
@@ -174,8 +179,15 @@ func runAgentRestart(ctx context.Context, deps restartDeps, settle time.Duration
 	if err != nil {
 		return err
 	}
+	installed, due, err := refreshIsDue(deps, program)
+	if err != nil {
+		return err
+	}
 	if !stale && loaded {
-		return nil
+		if !due {
+			return nil
+		}
+		return refreshAndRecord(deps, installed)
 	}
 
 	// Once the agent is booted out, the reload runs to its end: a signal before
@@ -186,10 +198,8 @@ func runAgentRestart(ctx context.Context, deps restartDeps, settle time.Duration
 	}
 	// A failed refresh is reported but does not keep the agent stopped.
 	var refreshErr error
-	if stale {
-		if err := deps.Refresh(); err != nil {
-			refreshErr = fmt.Errorf(msgAgentRestartRefreshFailed, err)
-		}
+	if due {
+		refreshErr = refreshAndRecord(deps, installed)
 	}
 	if err := startAgent(reloadCtx, deps, plist); err != nil {
 		return errors.Join(refreshErr, err)
@@ -234,6 +244,47 @@ func waitForProgram(ctx context.Context, deps restartDeps, program string) error
 			return err
 		}
 	}
+}
+
+// refreshIsDue reports whether the installed files have not been refreshed for
+// program yet, and returns the identity of program.
+func refreshIsDue(deps restartDeps, program string) (agentstate.Identity, bool, error) {
+	installed, err := agentstate.Of(program)
+	if err != nil {
+		return agentstate.Identity{}, false, err
+	}
+	path, err := deps.RefreshStatePath()
+	if err != nil {
+		return agentstate.Identity{}, false, err
+	}
+	record, err := agentstate.ReadRefresh(path)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			deps.Logf(msgAgentRestartRefreshStateBad, SanitizeForTerminal(err.Error()))
+		}
+		return installed, true, nil
+	}
+	return installed, !installed.Same(record.Binary), nil
+}
+
+// refreshAndRecord refreshes the installed files and records that for binary,
+// with the failure if there is one. A refused file is not tried again until the
+// next upgrade; `doctor` reports it.
+func refreshAndRecord(deps restartDeps, binary agentstate.Identity) error {
+	record := agentstate.Refresh{Binary: binary}
+	refreshErr := deps.Refresh()
+	if refreshErr != nil {
+		record.Error = refreshErr.Error()
+		refreshErr = fmt.Errorf(msgAgentRestartRefreshFailed, refreshErr)
+	}
+	path, err := deps.RefreshStatePath()
+	if err == nil {
+		err = agentstate.WriteRefresh(path, record)
+	}
+	if err != nil {
+		deps.Logf(msgAgentRestartRefreshNotRecorded, SanitizeForTerminal(err.Error()))
+	}
+	return refreshErr
 }
 
 // agentIsStale reports whether the agent may run another binary than program.

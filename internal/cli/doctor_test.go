@@ -476,6 +476,22 @@ func TestCheckAgentReportsAStaleAgent(t *testing.T) {
 	}
 }
 
+// recordTestRefresh records a refresh for binary that ended with failure.
+func recordTestRefresh(t *testing.T, env *testEnv, binary, failure string) {
+	t.Helper()
+	id, err := agentstate.Of(binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := env.deps.Doctor.RefreshStatePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := agentstate.WriteRefresh(path, agentstate.Refresh{Binary: id, Error: failure}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCheckUpdater(t *testing.T) {
 	remove := func(t *testing.T, path string) {
 		t.Helper()
@@ -505,6 +521,22 @@ func TestCheckUpdater(t *testing.T) {
 					t.Fatal(err)
 				}
 				writeTestUpdater(t, env, link)
+			},
+			wantStatus: statusOK,
+		},
+		{
+			name: "the refresh after the upgrade failed",
+			arrange: func(t *testing.T, env *testEnv, binary string) {
+				recordTestRefresh(t, env, binary, "broken ticktack block\nin .zshrc")
+			},
+			wantStatus: statusWarn,
+			wantDetail: "broken ticktack block; in .zshrc",
+			wantHint:   "ticktack init",
+		},
+		{
+			name: "the refresh succeeded",
+			arrange: func(t *testing.T, env *testEnv, binary string) {
+				recordTestRefresh(t, env, binary, "")
 			},
 			wantStatus: statusOK,
 		},

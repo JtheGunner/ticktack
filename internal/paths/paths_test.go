@@ -22,6 +22,7 @@ func TestPaths(t *testing.T) {
 		{"log", map[string]string{"XDG_STATE_HOME": "/x/state"}, LogPath, "/x/state/ticktack/ticktack.log"},
 		{"title status", map[string]string{"XDG_STATE_HOME": "/x/state"}, TitleStatusPath, "/x/state/ticktack/title-status.json"},
 		{"agent state", map[string]string{"XDG_STATE_HOME": "/x/state"}, AgentStatePath, "/x/state/ticktack/agent-state.json"},
+		{"refresh state", map[string]string{"XDG_STATE_HOME": "/x/state"}, RefreshStatePath, "/x/state/ticktack/refresh-state.json"},
 		{"title notice", map[string]string{"XDG_STATE_HOME": "/x/state"}, TitleNoticePath, "/x/state/ticktack/title-notice.json"},
 	}
 	for _, tt := range tests {

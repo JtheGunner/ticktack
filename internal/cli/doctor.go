@@ -17,6 +17,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/JtheGunner/ticktack/internal/agentstate"
 	"github.com/JtheGunner/ticktack/internal/collector/activitywatch"
 	"github.com/JtheGunner/ticktack/internal/collector/presence"
 	"github.com/JtheGunner/ticktack/internal/collector/title"
@@ -110,11 +111,14 @@ type doctorDeps struct {
 	// AgentStatePath returns the path of the file naming the binary the agent
 	// runs.
 	AgentStatePath func() (string, error)
-	TokenGet       func() (string, error)
-	NewMe          func(baseURL, token string) (meClient, error)
-	HTTP           *http.Client
-	OpenStore      func(path string) (eventReader, error)
-	LookPath       func(file string) (string, error)
+	// RefreshStatePath returns the path of the file with the outcome of the
+	// last refresh after an upgrade.
+	RefreshStatePath func() (string, error)
+	TokenGet         func() (string, error)
+	NewMe            func(baseURL, token string) (meClient, error)
+	HTTP             *http.Client
+	OpenStore        func(path string) (eventReader, error)
+	LookPath         func(file string) (string, error)
 	// Binary returns the path of the running executable; the agent check
 	// compares the program of the launchd plist with it.
 	Binary func() (string, error)
@@ -135,18 +139,19 @@ type bucketLister interface {
 func defaultDoctorDeps(cmd *cobra.Command) doctorDeps {
 	home, _ := os.UserHomeDir()
 	return doctorDeps{
-		Render:          rendererFor(cmd, cmd.OutOrStdout()),
-		Home:            home,
-		ZDotDir:         os.Getenv("ZDOTDIR"),
-		GOOS:            runtime.GOOS,
-		UID:             os.Getuid(),
-		Now:             func() time.Time { return time.Now().Round(0) },
-		ConfigPath:      config.DefaultPath,
-		DBPath:          paths.DBPath,
-		PausePath:       paths.PausePath,
-		TitleStatusPath: paths.TitleStatusPath,
-		AgentStatePath:  paths.AgentStatePath,
-		TokenGet:        token.Get,
+		Render:           rendererFor(cmd, cmd.OutOrStdout()),
+		Home:             home,
+		ZDotDir:          os.Getenv("ZDOTDIR"),
+		GOOS:             runtime.GOOS,
+		UID:              os.Getuid(),
+		Now:              func() time.Time { return time.Now().Round(0) },
+		ConfigPath:       config.DefaultPath,
+		DBPath:           paths.DBPath,
+		PausePath:        paths.PausePath,
+		TitleStatusPath:  paths.TitleStatusPath,
+		AgentStatePath:   paths.AgentStatePath,
+		RefreshStatePath: paths.RefreshStatePath,
+		TokenGet:         token.Get,
 		NewMe: func(baseURL, tok string) (meClient, error) {
 			return youtrack.New(baseURL, tok,
 				youtrack.WithHTTPClient(&http.Client{Timeout: httpTimeout}),
@@ -497,7 +502,28 @@ func checkUpdater(_ context.Context, deps doctorDeps) checkResult {
 	if !sameFile(target, program) {
 		return failResult(msgCheckUpdater, fmt.Sprintf(msgUpdaterTargetDiffers, target, program), msgUpdaterFix)
 	}
+	if failure := refreshFailure(deps, program); failure != "" {
+		return warnResult(msgCheckUpdater, fmt.Sprintf(msgUpdaterRefreshFailed, failure), msgUpdaterRefreshFix)
+	}
 	return okResult(msgCheckUpdater, fmt.Sprintf(msgUpdaterOK, target))
+}
+
+// refreshFailure returns why the refresh for program left a file as it was. It
+// is empty without a record for this program.
+func refreshFailure(deps doctorDeps, program string) string {
+	path, err := deps.RefreshStatePath()
+	if err != nil {
+		return ""
+	}
+	record, err := agentstate.ReadRefresh(path)
+	if err != nil {
+		return ""
+	}
+	installed, err := agentstate.Of(program)
+	if err != nil || !installed.Same(record.Binary) {
+		return ""
+	}
+	return strings.ReplaceAll(record.Error, "\n", "; ")
 }
 
 // plistTarget reads the plist at path and returns the binary that target finds

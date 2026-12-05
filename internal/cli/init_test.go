@@ -819,3 +819,22 @@ func TestInitUpdaterPlistSurvivesTheRefresh(t *testing.T) {
 		})
 	}
 }
+
+// The update job refreshes the files again after `init`, which writes only the
+// hook of one shell and clears what an earlier refresh reported.
+func TestInitForgetsTheLastRefresh(t *testing.T) {
+	env := newTestEnv(t, "", "")
+	path, err := env.deps.Doctor.RefreshStatePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, path, "{}", 0o600)
+	var out bytes.Buffer
+	opts := initOptions{Yes: true, URL: "https://yt.example.com", SkipToken: true}
+	if err := runInit(context.Background(), env.deps, opts, &out); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if fileExists(path) {
+		t.Errorf("%s is still there", path)
+	}
+}

@@ -17,8 +17,11 @@ import (
 
 // restartScenario describes the machine one `agent restart` run meets.
 type restartScenario struct {
-	goos    string
-	noPlist bool
+	// refreshed tells for which binary the files were refreshed: "current",
+	// "old" or "none".
+	refreshed string
+	goos      string
+	noPlist   bool
 	// plist replaces the content of the installed plist when set.
 	plist  string
 	loaded bool
@@ -54,6 +57,7 @@ type restartScenario struct {
 
 // restartRun records what one run did.
 type restartRun struct {
+	refreshState string
 	// trace lists the launchctl calls, the lock, the refresh and the exec in
 	// order.
 	trace   []string
@@ -137,10 +141,33 @@ func runRestartScenario(t *testing.T, sc restartScenario) *restartRun {
 	if goos == "" {
 		goos = "darwin"
 	}
+	refreshStatePath := filepath.Join(dir, "refresh-state.json")
+	run.refreshState = refreshStatePath
+	// Without a choice, the files are as old as the agent.
+	refreshed := sc.refreshed
+	if refreshed == "" && sc.state == "same" {
+		refreshed = "current"
+	}
+	switch refreshed {
+	case "current":
+		id, err := agentstate.Of(run.program)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := agentstate.WriteRefresh(refreshStatePath, agentstate.Refresh{Binary: id}); err != nil {
+			t.Fatal(err)
+		}
+	case "old":
+		old := agentstate.Refresh{Binary: agentstate.Identity{Path: filepath.Join(dir, "old"), Size: 1}}
+		if err := agentstate.WriteRefresh(refreshStatePath, old); err != nil {
+			t.Fatal(err)
+		}
+	}
 	deps := restartDeps{
-		Home: home,
-		GOOS: goos,
-		UID:  501,
+		RefreshStatePath: func() (string, error) { return refreshStatePath, nil },
+		Home:             home,
+		GOOS:             goos,
+		UID:              501,
 		Launchctl: func(callCtx context.Context, args ...string) (string, error) {
 			run.trace = append(run.trace, strings.Join(args, " "))
 			if args[0] == sc.cancelOn {
@@ -437,6 +464,29 @@ func TestRunAgentRestart(t *testing.T) {
 			wantLog: "executable unknown",
 		},
 		{
+			// After a login the agent starts the new binary on its own, before
+			// the update job looks.
+			name: "agent current, files never refreshed",
+			sc:   restartScenario{state: "same", loaded: true, refreshed: "none"},
+			want: []string{printCall, "refresh"},
+		},
+		{
+			name: "agent current, files refreshed for an older binary",
+			sc:   restartScenario{state: "same", loaded: true, refreshed: "old"},
+			want: []string{printCall, "refresh"},
+		},
+		{
+			name:      "agent current, refresh fails",
+			sc:        restartScenario{state: "same", loaded: true, refreshed: "old", refreshErr: boom},
+			want:      []string{printCall, "refresh"},
+			wantErrIs: boom,
+		},
+		{
+			name: "agent stale, files already refreshed",
+			sc:   restartScenario{state: "differs", loaded: true, refreshed: "current"},
+			want: []string{printCall, "lock", printCall, bootout, "release", bootstrap},
+		},
+		{
 			// A signal must not leave the agent booted out.
 			name: "cancelled during bootout",
 			sc:   restartScenario{state: "differs", loaded: true, cancelOn: "bootout"},
@@ -474,6 +524,19 @@ func TestRunAgentRestart(t *testing.T) {
 			if run.err != nil && strings.Contains(strings.Join(run.logs, "\n"), "agent restarted") &&
 				tt.sc.refreshErr == nil {
 				t.Errorf("a failed run reports a restart: %q", run.logs)
+			}
+			if slices.Contains(run.trace, "refresh") {
+				rec, err := agentstate.ReadRefresh(run.refreshState)
+				if err != nil {
+					t.Fatalf("read refresh record: %v", err)
+				}
+				id, err := agentstate.Of(run.program)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !rec.Binary.Same(id) || (rec.Error != "") != (tt.sc.refreshErr != nil) {
+					t.Errorf("refresh record = %+v, want binary %+v, error %v", rec, id, tt.sc.refreshErr)
+				}
 			}
 			if run.slept != tt.wantSlept {
 				t.Errorf("slept %v, want %v", run.slept, tt.wantSlept)

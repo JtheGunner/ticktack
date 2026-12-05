@@ -40,7 +40,42 @@ func (a Identity) Same(b Identity) bool {
 // Write stores id in file with mode 0600. It goes through a temp file and a
 // rename, so a reader never sees a half-written file.
 func Write(file string, id Identity) error {
-	data, err := json.Marshal(id)
+	return writeJSON(file, id)
+}
+
+// Refresh records for which binary the installed files were brought up to date.
+// It is separate from what the agent runs: after a login the agent starts a new
+// binary before anything has refreshed the files.
+type Refresh struct {
+	Binary Identity `json:"binary"`
+	// Error tells why a file was left as it was; empty means none was.
+	Error string `json:"error,omitempty"`
+}
+
+// WriteRefresh stores r in file the way Write stores an identity.
+func WriteRefresh(file string, r Refresh) error {
+	return writeJSON(file, r)
+}
+
+// ReadRefresh returns the record stored in file. A missing file yields an error
+// matching os.ErrNotExist.
+func ReadRefresh(file string) (Refresh, error) {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return Refresh{}, fmt.Errorf("read refresh state: %w", err)
+	}
+	var r Refresh
+	if err := json.Unmarshal(data, &r); err != nil {
+		return Refresh{}, fmt.Errorf("decode refresh state: %w", err)
+	}
+	if r.Binary.Path == "" {
+		return Refresh{}, errors.New("decode refresh state: no binary path")
+	}
+	return r, nil
+}
+
+func writeJSON(file string, value any) error {
+	data, err := json.Marshal(value)
 	if err != nil {
 		return fmt.Errorf("encode agent state: %w", err)
 	}

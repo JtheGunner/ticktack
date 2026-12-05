@@ -432,6 +432,10 @@ func (r *initRun) agentStep(ctx context.Context) {
 		return
 	}
 	uid := r.deps.Doctor.UID
+	// Before the update job is loaded, so that it refreshes everything again.
+	if err := forgetRefresh(r.deps.Doctor.RefreshStatePath); err != nil {
+		r.say(render.StatusFail, msgInitRefreshRecordKept, SanitizeForTerminal(err.Error()))
+	}
 	params, err := r.installAgent(ctx, plist, uid)
 	if err != nil {
 		r.sayJobFailed(msgInitAgentFailed, err, uid, plist)
@@ -442,6 +446,18 @@ func (r *initRun) agentStep(ctx context.Context) {
 	if err := r.installUpdater(ctx, updater, uid, params); err != nil {
 		r.sayJobFailed(msgInitUpdaterFailed, err, uid, updater)
 	}
+}
+
+// forgetRefresh removes the record of the last refresh.
+func forgetRefresh(statePath func() (string, error)) error {
+	path, err := statePath()
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // sayJobFailed reports a job that could not be installed and how to load it by
