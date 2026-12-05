@@ -17,6 +17,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/JtheGunner/ticktack/internal/agentstate"
 	"github.com/JtheGunner/ticktack/internal/collector/activitywatch"
 	"github.com/JtheGunner/ticktack/internal/collector/presence"
 	"github.com/JtheGunner/ticktack/internal/collector/title"
@@ -107,11 +108,17 @@ type doctorDeps struct {
 	// TitleStatusPath returns the path of the status file the agent writes
 	// after each window title probe.
 	TitleStatusPath func() (string, error)
-	TokenGet        func() (string, error)
-	NewMe           func(baseURL, token string) (meClient, error)
-	HTTP            *http.Client
-	OpenStore       func(path string) (eventReader, error)
-	LookPath        func(file string) (string, error)
+	// AgentStatePath returns the path of the file naming the binary the agent
+	// runs.
+	AgentStatePath func() (string, error)
+	// RefreshStatePath returns the path of the file with the outcome of the
+	// last refresh after an upgrade.
+	RefreshStatePath func() (string, error)
+	TokenGet         func() (string, error)
+	NewMe            func(baseURL, token string) (meClient, error)
+	HTTP             *http.Client
+	OpenStore        func(path string) (eventReader, error)
+	LookPath         func(file string) (string, error)
 	// Binary returns the path of the running executable; the agent check
 	// compares the program of the launchd plist with it.
 	Binary func() (string, error)
@@ -132,17 +139,19 @@ type bucketLister interface {
 func defaultDoctorDeps(cmd *cobra.Command) doctorDeps {
 	home, _ := os.UserHomeDir()
 	return doctorDeps{
-		Render:          rendererFor(cmd, cmd.OutOrStdout()),
-		Home:            home,
-		ZDotDir:         os.Getenv("ZDOTDIR"),
-		GOOS:            runtime.GOOS,
-		UID:             os.Getuid(),
-		Now:             func() time.Time { return time.Now().Round(0) },
-		ConfigPath:      config.DefaultPath,
-		DBPath:          paths.DBPath,
-		PausePath:       paths.PausePath,
-		TitleStatusPath: paths.TitleStatusPath,
-		TokenGet:        token.Get,
+		Render:           rendererFor(cmd, cmd.OutOrStdout()),
+		Home:             home,
+		ZDotDir:          os.Getenv("ZDOTDIR"),
+		GOOS:             runtime.GOOS,
+		UID:              os.Getuid(),
+		Now:              func() time.Time { return time.Now().Round(0) },
+		ConfigPath:       config.DefaultPath,
+		DBPath:           paths.DBPath,
+		PausePath:        paths.PausePath,
+		TitleStatusPath:  paths.TitleStatusPath,
+		AgentStatePath:   paths.AgentStatePath,
+		RefreshStatePath: paths.RefreshStatePath,
+		TokenGet:         token.Get,
 		NewMe: func(baseURL, tok string) (meClient, error) {
 			return youtrack.New(baseURL, tok,
 				youtrack.WithHTTPClient(&http.Client{Timeout: httpTimeout}),
@@ -186,6 +195,7 @@ func runDoctor(ctx context.Context, deps doctorDeps, out io.Writer) error {
 		checkConfigFreshness,
 		checkHook,
 		checkAgent,
+		checkUpdater,
 		checkToken,
 		checkReachable,
 		checkDB,
@@ -388,6 +398,11 @@ func agentPlistPath(home string) string {
 	return filepath.Join(home, "Library", "LaunchAgents", launchd.Label+".plist")
 }
 
+// updaterPlistPath is where the update job is installed.
+func updaterPlistPath(home string) string {
+	return filepath.Join(home, "Library", "LaunchAgents", launchd.UpdaterLabel+".plist")
+}
+
 func checkAgent(ctx context.Context, deps doctorDeps) checkResult {
 	if deps.GOOS != "darwin" {
 		return skipResult(msgCheckAgent, msgAgentNotMac)
@@ -415,9 +430,10 @@ func checkAgent(ctx context.Context, deps doctorDeps) checkResult {
 	return okResult(msgCheckAgent, fmt.Sprintf(msgAgentOK, deps.Now().Sub(at).Round(time.Second)))
 }
 
-// checkAgentProgram verifies that the program the launchd plist runs exists
-// and is the running binary, meaning both paths lead to the same file. It
-// reports true together with the failure when it is not.
+// checkAgentProgram verifies that the program the launchd plist runs exists,
+// is the running binary, meaning both paths lead to the same file, and is what
+// the agent was started from. It reports true together with the failure when
+// one of these does not hold.
 func checkAgentProgram(deps doctorDeps, plist string) (checkResult, bool) {
 	data, err := os.ReadFile(plist)
 	if err != nil {
@@ -437,7 +453,87 @@ func checkAgentProgram(deps doctorDeps, plist string) (checkResult, bool) {
 	if !sameFile(program, current) {
 		return failResult(msgCheckAgent, fmt.Sprintf(msgAgentProgramDiffers, program, current), msgAgentProgramFix), true
 	}
+	return checkAgentUpToDate(deps, program)
+}
+
+// checkAgentUpToDate verifies that the agent runs the installed program and not
+// one an upgrade has replaced since. It reports true together with the failure
+// when that is not certain.
+func checkAgentUpToDate(deps doctorDeps, program string) (checkResult, bool) {
+	var recordErr error
+	stale, err := agentIsStale(deps.AgentStatePath, program, func(err error) { recordErr = err })
+	switch {
+	case err != nil:
+		return failResult(msgCheckAgent, fmt.Sprintf(msgAgentStaleUnknown, err), msgAgentStaleFix), true
+	case recordErr != nil:
+		return failResult(msgCheckAgent, fmt.Sprintf(msgAgentStateBad, program, recordErr), msgAgentStaleFix), true
+	case stale:
+		return failResult(msgCheckAgent, fmt.Sprintf(msgAgentStale, program), msgAgentStaleFix), true
+	}
 	return checkResult{}, false
+}
+
+// checkUpdater verifies that the update job, which restarts the agent after an
+// upgrade, is installed next to the agent and runs the same binary. It is
+// skipped without an agent; the agent check reports that.
+func checkUpdater(_ context.Context, deps doctorDeps) checkResult {
+	if deps.GOOS != "darwin" {
+		return skipResult(msgCheckUpdater, msgAgentNotMac)
+	}
+	agentPlist := agentPlistPath(deps.Home)
+	if !fileExists(agentPlist) {
+		return skipResult(msgCheckUpdater, msgUpdaterNoAgent)
+	}
+	program, err := plistTarget(agentPlist, launchd.ProgramPath)
+	if err != nil {
+		return skipResult(msgCheckUpdater, msgUpdaterAgentUnreadable)
+	}
+	plist := updaterPlistPath(deps.Home)
+	if !fileExists(plist) {
+		return failResult(msgCheckUpdater, fmt.Sprintf(msgUpdaterNoPlist, plist), msgUpdaterFix)
+	}
+	target, err := plistTarget(plist, launchd.UpdaterTarget)
+	if err != nil {
+		return failResult(msgCheckUpdater, fmt.Sprintf(msgAgentPlistBad, plist, err), msgUpdaterFix)
+	}
+	if _, err := os.Stat(target); err != nil {
+		return failResult(msgCheckUpdater, fmt.Sprintf(msgUpdaterTargetMissing, target), msgUpdaterFix)
+	}
+	if !sameFile(target, program) {
+		return failResult(msgCheckUpdater, fmt.Sprintf(msgUpdaterTargetDiffers, target, program), msgUpdaterFix)
+	}
+	if failure := refreshFailure(deps, program); failure != "" {
+		return warnResult(msgCheckUpdater, fmt.Sprintf(msgUpdaterRefreshFailed, failure), msgUpdaterRefreshFix)
+	}
+	return okResult(msgCheckUpdater, fmt.Sprintf(msgUpdaterOK, target))
+}
+
+// refreshFailure returns why the refresh for program left a file as it was. It
+// is empty without a record for this program.
+func refreshFailure(deps doctorDeps, program string) string {
+	path, err := deps.RefreshStatePath()
+	if err != nil {
+		return ""
+	}
+	record, err := agentstate.ReadRefresh(path)
+	if err != nil {
+		return ""
+	}
+	installed, err := agentstate.Of(program)
+	if err != nil || !installed.Same(record.Binary) {
+		return ""
+	}
+	return strings.ReplaceAll(record.Error, "\n", "; ")
+}
+
+// plistTarget reads the plist at path and returns the binary that target finds
+// in it.
+func plistTarget(path string, target func([]byte) (string, error)) (string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	return target(data)
 }
 
 // installedAgentInterval returns the sampling interval the installed launchd

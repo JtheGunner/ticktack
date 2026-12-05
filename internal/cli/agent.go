@@ -7,11 +7,13 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/JtheGunner/ticktack/internal/agentstate"
 	"github.com/JtheGunner/ticktack/internal/collector"
 	"github.com/JtheGunner/ticktack/internal/collector/presence"
 	"github.com/JtheGunner/ticktack/internal/collector/title"
@@ -36,6 +38,7 @@ func newAgentCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().DurationVar(&interval, "interval", presence.DefaultInterval, msgAgentIntervalFlag)
+	cmd.AddCommand(newAgentRestartCommand())
 	return cmd
 }
 
@@ -65,6 +68,12 @@ func runAgent(cmd *cobra.Command, interval time.Duration) error {
 	}
 	defer func() { _ = st.Close() }()
 
+	if statePath, stateErr := paths.AgentStatePath(); stateErr != nil {
+		logger.Printf("agent binary not recorded: %v", stateErr)
+	} else {
+		recordLaunchdAgentIdentity(os.Getppid(), statePath, os.Executable, logger.Printf)
+	}
+
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -78,7 +87,18 @@ func runAgent(cmd *cobra.Command, interval time.Duration) error {
 		if statusErr != nil {
 			logger.Printf("title probe status disabled: %v", statusErr)
 		}
-		if titleCollector := newTitleCollector(cfg, title.NewSource(), pausePath, titleStatusPath, interval, logger.Printf); titleCollector != nil {
+		var notice *titleNotice
+		if noticePath, noticeErr := paths.TitleNoticePath(); noticeErr != nil {
+			logger.Printf("title permission notice disabled: %v", noticeErr)
+		} else {
+			notice = &titleNotice{
+				NoticePath: noticePath,
+				Identity:   identityAtStart(os.Executable),
+				Notify:     pointToTitlePermission(runtime.GOOS, runCommand, logger.Printf),
+				Logf:       logger.Printf,
+			}
+		}
+		if titleCollector := newTitleCollector(cfg, title.NewSource(), pausePath, titleStatusPath, interval, notice, logger.Printf); titleCollector != nil {
 			jobs = append(jobs, collectorJob(titleCollector, sink, logger.Printf))
 		}
 		jobs = append(jobs, newRetentionJob(loadRetentionConfig, st, acquireBookingLock, retentionInterval, func() time.Time { return time.Now().Round(0) }, logger.Printf))
@@ -113,6 +133,49 @@ func newAgentLogger(logPath string) *logfile.Logger {
 		logger.Printf("log rotation failed: %v", err)
 	}
 	return logger
+}
+
+// recordAgentIdentity writes the identity of the running binary to statePath,
+// so that an upgraded binary can be told apart from the one the agent runs. It
+// is best effort: a failure is logged and never stops the agent.
+func recordAgentIdentity(statePath string, executable func() (string, error), logf func(format string, args ...any)) {
+	id, err := runningIdentity(executable)
+	if err != nil {
+		logf("agent binary not recorded: %v", err)
+		return
+	}
+	if err := agentstate.Write(statePath, id); err != nil {
+		logf("agent binary not recorded: %v", err)
+	}
+}
+
+// launchdPID is the process ID of launchd, the parent of every agent it runs.
+const launchdPID = 1
+
+// recordLaunchdAgentIdentity records the identity only when launchd started
+// this process. `doctor` and `agent restart` read it as what the launchd agent
+// runs, so a run in a terminal must not change it.
+func recordLaunchdAgentIdentity(parentPID int, statePath string, executable func() (string, error), logf func(format string, args ...any)) {
+	if parentPID != launchdPID {
+		return
+	}
+	recordAgentIdentity(statePath, executable, logf)
+}
+
+// runningIdentity returns the identity of the binary that executable names.
+func runningIdentity(executable func() (string, error)) (agentstate.Identity, error) {
+	path, err := executable()
+	if err != nil {
+		return agentstate.Identity{}, err
+	}
+	return agentstate.Of(path)
+}
+
+// identityAtStart reads the identity of the running binary now and returns it
+// on every call: after an upgrade the same path leads to the new binary.
+func identityAtStart(executable func() (string, error)) func() (agentstate.Identity, error) {
+	id, err := runningIdentity(executable)
+	return func() (agentstate.Identity, error) { return id, err }
 }
 
 // newPresenceAgent builds the production presence agent. It stores nothing
@@ -164,13 +227,19 @@ func loadAgentConfig(logf func(format string, args ...any)) (config.Config, bool
 // agent.
 // The collector records the outcome of each title read in the status file at
 // statusPath, which `ticktack doctor` reads; an empty path records nothing.
-func newTitleCollector(cfg config.Config, source title.Source, pausePath, statusPath string, interval time.Duration, logf func(format string, args ...any)) *title.Collector {
+// A non-nil notice sees every recorded outcome and points the user to a denied
+// permission.
+func newTitleCollector(cfg config.Config, source title.Source, pausePath, statusPath string, interval time.Duration, notice *titleNotice, logf func(format string, args ...any)) *title.Collector {
 	if !cfg.TitleHint.Enabled {
 		return nil
 	}
 	var status title.StatusRecorder
 	if statusPath != "" {
 		status = &title.StatusFile{Path: statusPath}
+		if notice != nil {
+			notice.Next = status
+			status = notice
+		}
 	}
 	return &title.Collector{
 		Status:        status,

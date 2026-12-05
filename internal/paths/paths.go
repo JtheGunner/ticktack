@@ -45,6 +45,18 @@ func TitleStatusPath() (string, error) { return inDir(StateDir, "title-status.js
 // LogPath returns the path of the log file.
 func LogPath() (string, error) { return inDir(StateDir, "ticktack.log") }
 
+// AgentStatePath returns the path of the file in which the agent records the
+// binary it runs.
+func AgentStatePath() (string, error) { return inDir(StateDir, "agent-state.json") }
+
+// RefreshStatePath returns the path of the file that records for which binary
+// the installed files were last refreshed.
+func RefreshStatePath() (string, error) { return inDir(StateDir, "refresh-state.json") }
+
+// TitleNoticePath returns the path of the file that records the window title
+// permission notice already given.
+func TitleNoticePath() (string, error) { return inDir(StateDir, "title-notice.json") }
+
 func inDir(dir func() (string, error), name string) (string, error) {
 	d, err := dir()
 	if err != nil {

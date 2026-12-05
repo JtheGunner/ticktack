@@ -3,12 +3,15 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/JtheGunner/ticktack/internal/agentstate"
 	"github.com/JtheGunner/ticktack/internal/collector/title"
 	"github.com/JtheGunner/ticktack/internal/config"
 	"github.com/JtheGunner/ticktack/internal/event"
@@ -87,7 +90,7 @@ func TestNewTitleCollectorIsOffUnlessEnabled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c := newTitleCollector(cfg, &title.Fake{}, "", "", time.Second, nil); c != nil {
+	if c := newTitleCollector(cfg, &title.Fake{}, "", "", time.Second, nil, nil); c != nil {
 		t.Fatal("collector must not exist while the feature is disabled")
 	}
 }
@@ -99,7 +102,7 @@ func TestNewTitleCollectorHonoursPauseFlag(t *testing.T) {
 	src.Push("com.jetbrains.goland", "proj – main.go")
 	src.Push("com.jetbrains.goland", "proj – main.go")
 	sink := &titleRecorder{}
-	c := newTitleCollector(cfg, src, pausePath, "", time.Second, nil)
+	c := newTitleCollector(cfg, src, pausePath, "", time.Second, nil, nil)
 	if c == nil {
 		t.Fatal("collector expected")
 	}
@@ -124,7 +127,7 @@ func TestNewTitleCollectorRecordsTheProbeStatus(t *testing.T) {
 	statusPath := filepath.Join(t.TempDir(), "title-status.json")
 	src := &title.Fake{}
 	src.PushError(title.ErrPermission)
-	c := newTitleCollector(cfg, src, "", statusPath, time.Second, nil)
+	c := newTitleCollector(cfg, src, "", statusPath, time.Second, nil, nil)
 	if c == nil {
 		t.Fatal("collector expected")
 	}
@@ -132,6 +135,70 @@ func TestNewTitleCollectorRecordsTheProbeStatus(t *testing.T) {
 	got, err := title.ReadStatus(statusPath)
 	if err != nil || got.State != title.ProbeDenied {
 		t.Fatalf("status = %+v, %v; want denied", got, err)
+	}
+}
+
+func TestRecordAgentIdentity(t *testing.T) {
+	binary := filepath.Join(t.TempDir(), "ticktack")
+	if err := os.WriteFile(binary, []byte("binary"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	want, err := agentstate.Of(binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := func() (string, error) { return binary, nil }
+
+	tests := []struct {
+		name       string
+		executable func() (string, error)
+		statePath  string // empty means a writable temp file
+		wantLog    string // empty means the identity is recorded
+	}{
+		{name: "records the running binary", executable: found},
+		{
+			name:       "executable unknown",
+			executable: func() (string, error) { return "", errors.New("no executable") },
+			wantLog:    "no executable",
+		},
+		{
+			name:       "binary gone",
+			executable: func() (string, error) { return binary + "-gone", nil },
+			wantLog:    "ticktack-gone",
+		},
+		{
+			name:       "state not writable",
+			executable: found,
+			// The parent of the state file is a regular file.
+			statePath: filepath.Join(binary, "agent-state.json"),
+			wantLog:   "create state directory",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			statePath := tt.statePath
+			if statePath == "" {
+				statePath = filepath.Join(t.TempDir(), "agent-state.json")
+			}
+			var logged []string
+			recordAgentIdentity(statePath, tt.executable, func(format string, args ...any) {
+				logged = append(logged, fmt.Sprintf(format, args...))
+			})
+
+			got, readErr := agentstate.Read(statePath)
+			if tt.wantLog == "" {
+				if readErr != nil || !got.Same(want) || len(logged) != 0 {
+					t.Fatalf("got %+v, %v, log %q; want %+v", got, readErr, logged, want)
+				}
+				return
+			}
+			if readErr == nil {
+				t.Fatalf("a state was recorded: %+v", got)
+			}
+			if len(logged) != 1 || !strings.Contains(logged[0], tt.wantLog) {
+				t.Fatalf("log %q lacks %q", logged, tt.wantLog)
+			}
+		})
 	}
 }
 
@@ -165,5 +232,32 @@ func TestPauseFlagCheckIsFailClosed(t *testing.T) {
 	}
 	if !pauseFlagCheck(filepath.Join(flag, "unreadable"))() {
 		t.Error("a flag that cannot be read must count as paused")
+	}
+}
+
+// Only the agent that launchd runs may say what the agent runs: a run in a
+// terminal would make an old launchd agent count as current.
+func TestRecordLaunchdAgentIdentity(t *testing.T) {
+	tests := []struct {
+		name      string
+		parentPID int
+		want      bool
+	}{
+		{name: "started by launchd", parentPID: 1, want: true},
+		{name: "started from a shell", parentPID: 4242},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			binary := filepath.Join(dir, "ticktack")
+			if err := os.WriteFile(binary, []byte("x"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			statePath := filepath.Join(dir, "agent-state.json")
+			recordLaunchdAgentIdentity(tt.parentPID, statePath, func() (string, error) { return binary, nil }, t.Logf)
+			if got := fileExists(statePath); got != tt.want {
+				t.Errorf("recorded = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }

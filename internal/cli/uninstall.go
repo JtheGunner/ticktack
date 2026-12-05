@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/JtheGunner/ticktack/internal/agentstate"
 	"github.com/JtheGunner/ticktack/internal/collector/title"
 	"github.com/JtheGunner/ticktack/internal/logfile"
 	"github.com/JtheGunner/ticktack/internal/paths"
@@ -37,8 +39,13 @@ type uninstallDeps struct {
 	LogPath     func() (string, error)
 	// TitleStatusPath returns the path of the title probe status file.
 	TitleStatusPath func() (string, error)
-	In              io.Reader
-	Out             io.Writer
+	// AgentStatePath and TitleNoticePath return the state files of the agent:
+	// the binary it runs and the title permission notice it gave.
+	AgentStatePath   func() (string, error)
+	TitleNoticePath  func() (string, error)
+	RefreshStatePath func() (string, error)
+	In               io.Reader
+	Out              io.Writer
 	// Render styles the output; the zero value renders plain text.
 	Render render.Renderer
 }
@@ -69,10 +76,13 @@ func defaultUninstallDeps(cmd *cobra.Command) uninstallDeps {
 		DeleteToken: token.Delete,
 		LogPath:     paths.LogPath,
 
-		TitleStatusPath: paths.TitleStatusPath,
-		In:              cmd.InOrStdin(),
-		Out:             cmd.OutOrStdout(),
-		Render:          doctor.Render,
+		TitleStatusPath:  paths.TitleStatusPath,
+		AgentStatePath:   paths.AgentStatePath,
+		TitleNoticePath:  paths.TitleNoticePath,
+		RefreshStatePath: paths.RefreshStatePath,
+		In:               cmd.InOrStdin(),
+		Out:              cmd.OutOrStdout(),
+		Render:           doctor.Render,
 	}
 }
 
@@ -110,11 +120,14 @@ func runUninstall(ctx context.Context, deps uninstallDeps, yes bool) error {
 			return nil
 		}
 	}
+	// The update job goes first: it loads an agent that is not loaded.
+	r.updaterStep(ctx)
 	r.agentStep(ctx)
 	r.hookStep()
 	r.tokenStep()
 	r.logStep()
 	r.titleStatusStep()
+	r.stateStep()
 	if r.failed {
 		r.say(render.StatusWarn, "%s", msgUninstallIncomplete)
 		return ErrUninstallIncomplete
@@ -129,6 +142,9 @@ func uninstallPrompt(deps uninstallDeps) string {
 	lines := []string{msgUninstallPromptIntro}
 	if plist := agentPlistPath(deps.Home); fileExists(plist) {
 		lines = append(lines, fmt.Sprintf(msgUninstallPromptAgent, SanitizeForTerminal(plist)))
+	}
+	if plist := updaterPlistPath(deps.Home); fileExists(plist) {
+		lines = append(lines, fmt.Sprintf(msgUninstallPromptUpdater, SanitizeForTerminal(plist)))
 	}
 	for _, rc := range rcFileCandidates(deps.Home, deps.ZDotDir) {
 		if data, err := os.ReadFile(rc); err == nil && strings.Contains(string(data), rcBlockBegin) {
@@ -150,43 +166,44 @@ func uninstallPrompt(deps uninstallDeps) string {
 			}
 		}
 	}
+	for _, statePath := range []func() (string, error){deps.AgentStatePath, deps.TitleNoticePath, deps.RefreshStatePath} {
+		if path, err := statePath(); err == nil && fileExists(path) {
+			lines = append(lines, fmt.Sprintf(msgUninstallPromptState, SanitizeForTerminal(path)))
+		}
+	}
 	lines = append(lines, msgUninstallPromptKept)
 	return strings.Join(lines, "\n") + "\n" + msgUninstallPromptAsk
 }
 
-// agentStep unloads the launchd agent and removes its plist. The plist goes
-// even when unloading failed, so the agent does not start at the next login.
-func (r *uninstallRun) agentStep(ctx context.Context) {
-	if r.deps.GOOS == "darwin" {
-		service := fmt.Sprintf("gui/%d/%s", r.deps.UID, launchd.Label)
-		printOut, printErr := r.deps.Launchctl(ctx, "print", service)
-		switch {
-		case printErr == nil:
-			if out, err := r.deps.Launchctl(ctx, "bootout", service); err != nil {
-				r.say(render.StatusFail, msgUninstallAgentUnloadFailed,
-					SanitizeForTerminal(fmt.Sprintf("launchctl bootout: %v: %s", err, out)))
-			} else {
-				r.say(render.StatusOK, "%s", msgUninstallAgentUnloaded)
-			}
-		case isServiceNotFound(printOut):
-			// Not loaded: nothing to unload.
-		default:
-			// The state is unknown, so the agent may still be running.
-			r.say(render.StatusFail, msgUninstallAgentUnloadFailed,
-				SanitizeForTerminal(fmt.Sprintf("launchctl print: %v: %s", printErr, printOut)))
-		}
-	}
-	plist := agentPlistPath(r.deps.Home)
-	r.removeFile(plist, msgUninstallPlistRemoved, msgUninstallPlistMissing, msgUninstallPlistFailed)
+// updaterStep unloads the update job and removes its plist.
+func (r *uninstallRun) updaterStep(ctx context.Context) {
+	r.unloadJob(ctx, launchd.UpdaterLabel, msgUninstallUpdaterUnloaded, msgUninstallUpdaterUnloadFailed)
+	r.removeFile(updaterPlistPath(r.deps.Home), msgUninstallPlistRemoved, msgUninstallPlistMissing, msgUninstallPlistFailed)
 }
 
-// isServiceNotFound reports whether launchctl output says the service is not
-// loaded. launchctl signals that with a non-zero exit whose code differs by
-// macOS version (113, 3, 36), so the output text is matched instead:
-// "Could not find service ..." or "... No such process".
-func isServiceNotFound(output string) bool {
-	lower := strings.ToLower(output)
-	return strings.Contains(lower, "could not find service") || strings.Contains(lower, "no such process")
+// agentStep unloads the launchd agent and removes its plist.
+func (r *uninstallRun) agentStep(ctx context.Context) {
+	r.unloadJob(ctx, launchd.Label, msgUninstallAgentUnloaded, msgUninstallAgentUnloadFailed)
+	r.removeFile(agentPlistPath(r.deps.Home), msgUninstallPlistRemoved, msgUninstallPlistMissing, msgUninstallPlistFailed)
+}
+
+// unloadJob boots out the job named label when it is loaded. Its plist is
+// removed by the caller even when this failed, so the job does not start at the
+// next login.
+func (r *uninstallRun) unloadJob(ctx context.Context, label, unloadedMsg, failedMsg string) {
+	if r.deps.GOOS != "darwin" {
+		return
+	}
+	loaded, err := serviceIsLoaded(ctx, r.deps.Launchctl, r.deps.UID, label)
+	// An unknown state is a failure, because the job may still be running.
+	if err == nil && loaded {
+		if err = bootoutJob(ctx, r.deps.Launchctl, r.deps.UID, label); err == nil {
+			r.say(render.StatusOK, "%s", unloadedMsg)
+		}
+	}
+	if err != nil {
+		r.say(render.StatusFail, failedMsg, SanitizeForTerminal(err.Error()))
+	}
 }
 
 // hookStep removes the managed block from every shell startup file holding
@@ -277,6 +294,38 @@ func (r *uninstallRun) titleStatusStep() {
 			continue
 		}
 		r.removeFile(path, msgUninstallStatusRemoved, msgUninstallStatusMissing, msgUninstallStatusFailed)
+	}
+}
+
+// stateStep removes the state files of the agent. It runs after the agent is
+// unloaded, which would write them again.
+func (r *uninstallRun) stateStep() {
+	for _, statePath := range []func() (string, error){r.deps.AgentStatePath, r.deps.TitleNoticePath, r.deps.RefreshStatePath} {
+		path, err := statePath()
+		if err != nil {
+			r.say(render.StatusFail, msgUninstallStateFailed, SanitizeForTerminal(err.Error()))
+			continue
+		}
+		r.removeFile(path, msgUninstallStateRemoved, msgUninstallStateMissing, msgUninstallStateFailed)
+	}
+	r.strayStateStep()
+}
+
+// strayStateStep removes the temp files of interrupted state writes. They are
+// reported only when they exist.
+func (r *uninstallRun) strayStateStep() {
+	statePath, err := r.deps.AgentStatePath()
+	if err != nil {
+		// stateStep reported it.
+		return
+	}
+	stray, err := agentstate.StrayFiles(filepath.Dir(statePath))
+	if err != nil {
+		r.say(render.StatusFail, msgUninstallStateFailed, SanitizeForTerminal(err.Error()))
+		return
+	}
+	for _, path := range stray {
+		r.removeFile(path, msgUninstallStateRemoved, msgUninstallStateMissing, msgUninstallStateFailed)
 	}
 }
 

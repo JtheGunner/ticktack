@@ -45,13 +45,18 @@ const (
 	msgAliasConflictCommand = "command %s"
 	msgAliasConflictRC      = "defined in your shell startup file"
 
-	msgInitAgentIntro   = "Step 4/4 - agent: install and load the launchd agent at %s"
-	msgInitAgentNotMac  = "launchd agent is macOS-only; skipped"
-	msgInitAgentWritten = "plist written: %s"
-	msgInitAgentKept    = "plist unchanged: %s"
-	msgInitAgentLoaded  = "agent loaded"
-	msgInitAgentFailed  = "agent step failed: %v"
-	msgInitAgentHint    = "hint: run `launchctl bootstrap gui/%d %s` manually, then `ticktack doctor`"
+	msgInitAgentIntro        = "Step 4/4 - agent: install and load the launchd agent at %s"
+	msgInitAgentNotMac       = "launchd agent is macOS-only; skipped"
+	msgInitAgentWritten      = "plist written: %s"
+	msgInitAgentKept         = "plist unchanged: %s"
+	msgInitAgentLoaded       = "agent loaded"
+	msgInitAgentFailed       = "agent step failed: %v"
+	msgInitRefreshRecordKept = "record of the last upgrade refresh not removed: %s"
+	msgInitAgentHint         = "hint: run `launchctl bootstrap gui/%d %s` manually, then `ticktack doctor`"
+
+	msgInitUpdaterExplain = "The step also installs the update job at %s, which restarts the agent after an upgrade"
+	msgInitUpdaterLoaded  = "update job loaded"
+	msgInitUpdaterFailed  = "update job not installed: %v"
 
 	msgInitSkipped  = "skipped"
 	msgInitConfirm  = "Proceed?"
@@ -72,7 +77,7 @@ const (
 const (
 	msgInitShort = "Set up config, token, shell hook and launchd agent"
 	msgInitLong  = "Walks through four steps: config file, YouTrack token (hidden input), " +
-		"shell hook and launchd agent. Every step is explained and can be skipped; " +
+		"shell hook and launchd agent with its update job. Every step is explained and can be skipped; " +
 		"rerunning is safe. The shell hook block also defines the optional alias " +
 		"tt for ticktack unless tt already exists or --skip-alias is given."
 	msgInitYesFlag          = "accept every step without asking"
@@ -81,7 +86,7 @@ const (
 	msgInitSkipConfigFlag   = "skip the config step"
 	msgInitSkipTokenFlag    = "skip the token step"
 	msgInitSkipHookFlag     = "skip the shell hook step"
-	msgInitSkipAgentFlag    = "skip the launchd agent step"
+	msgInitSkipAgentFlag    = "skip the launchd agent step (agent and update job)"
 	msgInitSkipAliasFlag    = "do not add the tt alias to the shell hook block"
 	msgInitPrintSnippetFlag = "print the hook script for a shell and exit"
 	msgInitConfirmSuffix    = "%s [Y/n] "

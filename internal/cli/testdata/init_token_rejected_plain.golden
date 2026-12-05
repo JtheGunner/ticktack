@@ -12,6 +12,7 @@ Validate the token against YouTrack now? [Y/n]   x  token: YouTrack rejected the
 Proceed? [Y/n]   -  skipped
 
   Step 4/4 - agent: install and load the launchd agent at <HOME>/Library/LaunchAgents/dev.ticktack.agent.plist
+  i  The step also installs the update job at <HOME>/Library/LaunchAgents/dev.ticktack.updater.plist, which restarts the agent after an upgrade
 Proceed? [Y/n]   -  skipped
 
   !  Finished with errors. Run `ticktack doctor` to see what still needs fixing.

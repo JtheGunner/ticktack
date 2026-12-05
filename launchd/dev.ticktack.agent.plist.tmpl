@@ -8,6 +8,9 @@
 	<array>
 		<string>{{.Binary}}</string>
 		<string>agent</string>
+{{- range .ExtraArgs}}
+		<string>{{.}}</string>
+{{- end}}
 	</array>
 	<key>EnvironmentVariables</key>
 	<dict>

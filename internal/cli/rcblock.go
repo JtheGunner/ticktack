@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -28,8 +27,8 @@ func renderManagedBlock(script string) string {
 }
 
 // upsertManagedBlock replaces the managed block in content, or appends it when
-// absent. A begin marker without end marker is an error so the file is never
-// corrupted.
+// absent. Markers that do not make one clear block are an error so the file is
+// never corrupted.
 func upsertManagedBlock(content, block string) (string, error) {
 	begin := strings.Index(content, rcBlockBegin)
 	if begin < 0 {
@@ -41,10 +40,10 @@ func upsertManagedBlock(content, block string) (string, error) {
 		}
 		return content + "\n" + block, nil
 	}
-	endRel := strings.Index(content[begin:], rcBlockEnd)
-	if endRel < 0 {
-		return "", errors.New(msgRCBlockNoEndMarker)
+	if err := checkManagedBlock(content); err != nil {
+		return "", err
 	}
+	endRel := strings.Index(content[begin:], rcBlockEnd)
 	end := begin + endRel + len(rcBlockEnd)
 	if end < len(content) && content[end] == '\n' {
 		end++
@@ -54,17 +53,17 @@ func upsertManagedBlock(content, block string) (string, error) {
 
 // removeManagedBlock cuts the managed block out of content and reports
 // whether there was one. It reverses upsertManagedBlock, including the blank
-// line that separates an appended block from the text before it. A begin
-// marker without end marker is an error so the file is never corrupted.
+// line that separates an appended block from the text before it. Markers that
+// do not make one clear block are an error so the file is never corrupted.
 func removeManagedBlock(content string) (string, bool, error) {
 	begin := strings.Index(content, rcBlockBegin)
 	if begin < 0 {
 		return content, false, nil
 	}
-	endRel := strings.Index(content[begin:], rcBlockEnd)
-	if endRel < 0 {
-		return "", false, errors.New(msgRCBlockNoEndMarker)
+	if err := checkManagedBlock(content); err != nil {
+		return "", false, err
 	}
+	endRel := strings.Index(content[begin:], rcBlockEnd)
 	end := begin + endRel + len(rcBlockEnd)
 	if end < len(content) && content[end] == '\n' {
 		end++
@@ -74,6 +73,18 @@ func removeManagedBlock(content string) (string, bool, error) {
 		before = strings.TrimSuffix(before, "\n")
 	}
 	return before + after, true, nil
+}
+
+// checkManagedBlock makes sure that cutting from the begin to the end marker
+// cannot reach text of the user, with the rules of checkMarkers. Unlike the
+// refresh, init and uninstall have always accepted markers followed by blanks
+// or a CRLF line end, so those are ignored here.
+func checkManagedBlock(content string) error {
+	lines := strings.Split(content, "\n")
+	for i, line := range lines {
+		lines[i] = strings.TrimRight(line, " \t\r")
+	}
+	return checkMarkers(strings.Join(lines, "\n"))
 }
 
 // zshDir returns the directory zsh reads its startup files from: ZDOTDIR when

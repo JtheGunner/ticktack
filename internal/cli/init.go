@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -45,6 +46,8 @@ type initDeps struct {
 	SetToken   func(secret string) error
 	// Launchctl runs launchctl with args and returns its combined output.
 	Launchctl func(ctx context.Context, args ...string) (string, error)
+	// Sleep waits for d and returns early with an error once ctx is done.
+	Sleep func(ctx context.Context, d time.Duration) error
 	// Binary returns the absolute path of the running executable in the form
 	// that survives upgrades.
 	Binary  func() (string, error)
@@ -110,6 +113,7 @@ func defaultInitDeps(ctx context.Context, cmd *cobra.Command, in *bufio.Reader) 
 		},
 		SetToken:  token.Set,
 		Launchctl: runLaunchctl,
+		Sleep:     sleepContext,
 		Binary:    currentBinary,
 		Getenv:    os.Getenv,
 		LogPath:   paths.LogPath,
@@ -412,7 +416,9 @@ func upsertHook(rc, script string) (bool, error) {
 
 func (r *initRun) agentStep(ctx context.Context) {
 	plist := agentPlistPath(r.deps.Doctor.Home)
+	updater := updaterPlistPath(r.deps.Doctor.Home)
 	r.step(msgInitAgentIntro, SanitizeForTerminal(plist))
+	r.say(render.StatusInfo, msgInitUpdaterExplain, SanitizeForTerminal(updater))
 	if r.opts.SkipAgent {
 		r.say(render.StatusSkip, "%s", msgInitSkipped)
 		return
@@ -426,10 +432,39 @@ func (r *initRun) agentStep(ctx context.Context) {
 		return
 	}
 	uid := r.deps.Doctor.UID
-	if err := r.installAgent(ctx, plist, uid); err != nil {
-		r.say(render.StatusFail, msgInitAgentFailed, SanitizeForTerminal(err.Error()))
-		r.say(render.StatusInfo, msgInitAgentHint, uid, SanitizeForTerminal(plist))
+	// Before the update job is loaded, so that it refreshes everything again.
+	if err := forgetRefresh(r.deps.Doctor.RefreshStatePath); err != nil {
+		r.say(render.StatusFail, msgInitRefreshRecordKept, SanitizeForTerminal(err.Error()))
 	}
+	params, err := r.installAgent(ctx, plist, uid)
+	if err != nil {
+		r.sayJobFailed(msgInitAgentFailed, err, uid, plist)
+		return
+	}
+	// The update job runs `agent restart` as soon as it is loaded, so it comes
+	// after the agent.
+	if err := r.installUpdater(ctx, updater, uid, params); err != nil {
+		r.sayJobFailed(msgInitUpdaterFailed, err, uid, updater)
+	}
+}
+
+// forgetRefresh removes the record of the last refresh.
+func forgetRefresh(statePath func() (string, error)) error {
+	path, err := statePath()
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// sayJobFailed reports a job that could not be installed and how to load it by
+// hand.
+func (r *initRun) sayJobFailed(failedMsg string, err error, uid int, plist string) {
+	r.say(render.StatusFail, failedMsg, SanitizeForTerminal(err.Error()))
+	r.say(render.StatusInfo, msgInitAgentHint, uid, SanitizeForTerminal(plist))
 }
 
 // xdgBaseOf returns the absolute XDG base directory behind a ticktack file.
@@ -456,32 +491,35 @@ func ensureOwnerOnlyFile(path string) error {
 	return f.Close()
 }
 
-func (r *initRun) installAgent(ctx context.Context, plist string, uid int) error {
+// installAgent writes and loads the agent and returns the values its plist was
+// rendered from.
+func (r *initRun) installAgent(ctx context.Context, plist string, uid int) (launchd.Params, error) {
+	var params launchd.Params
 	binary, err := r.deps.Binary()
 	if err != nil {
-		return err
+		return params, err
 	}
 	logPath, err := r.deps.LogPath()
 	if err != nil {
-		return err
+		return params, err
 	}
 	if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
-		return fmt.Errorf("create log directory: %w", err)
+		return params, fmt.Errorf("create log directory: %w", err)
 	}
 	// launchd creates a missing StandardOutPath file with mode 0644. Creating
 	// it first keeps the log owner-only; launchd appends to an existing file.
 	if err := ensureOwnerOnlyFile(logPath); err != nil {
-		return fmt.Errorf("create log file: %w", err)
+		return params, fmt.Errorf("create log file: %w", err)
 	}
-	params := launchd.Params{Binary: binary, LogPath: logPath}
+	params = launchd.Params{Binary: binary, LogPath: logPath}
 	// launchd does not inherit the shell environment. Pinning the XDG base
 	// directories this run resolved keeps the agent on the same config file,
 	// database and pause flag as the CLI.
 	if params.DataHome, err = xdgBaseOf(r.deps.Doctor.DBPath); err != nil {
-		return err
+		return params, err
 	}
 	if params.StateHome, err = xdgBaseOf(r.deps.LogPath); err != nil {
-		return err
+		return params, err
 	}
 	// The config step already reported an unresolvable config path. The agent
 	// runs its presence sampling without a config file, so that alone does not
@@ -491,28 +529,68 @@ func (r *initRun) installAgent(ctx context.Context, plist string, uid int) error
 	}
 	rendered, err := launchd.RenderAgentPlist(params)
 	if err != nil {
+		return params, err
+	}
+	return params, r.installJob(ctx, uid, launchdJob{
+		label: launchd.Label, plist: plist, content: rendered, loadedMsg: msgInitAgentLoaded,
+	})
+}
+
+// installUpdater writes and loads the update job, which runs the binary of the
+// agent with the same log file and directories.
+func (r *initRun) installUpdater(ctx context.Context, plist string, uid int, agent launchd.Params) error {
+	params := launchd.UpdaterParams{
+		Binary:     agent.Binary,
+		LogPath:    agent.LogPath,
+		ConfigHome: agent.ConfigHome,
+		DataHome:   agent.DataHome,
+		StateHome:  agent.StateHome,
+		WatchPaths: launchd.WatchPathsFor(agent.Binary),
+	}
+	// The job refreshes the zsh hook, so it needs the ZDOTDIR the hook step
+	// honours: an absolute one.
+	if zdotdir := r.deps.Doctor.ZDotDir; filepath.IsAbs(zdotdir) {
+		params.ZDotDir = zdotdir
+	}
+	rendered, err := launchd.RenderUpdaterPlist(params)
+	if err != nil {
 		return err
 	}
-	existing, readErr := os.ReadFile(plist)
-	if readErr == nil && string(existing) == rendered {
-		r.say(render.StatusOK, msgInitAgentKept, SanitizeForTerminal(plist))
+	return r.installJob(ctx, uid, launchdJob{
+		label: launchd.UpdaterLabel, plist: plist, content: rendered, loadedMsg: msgInitUpdaterLoaded,
+	})
+}
+
+// launchdJob is a job definition `init` installs.
+type launchdJob struct {
+	label     string
+	plist     string
+	content   string
+	loadedMsg string
+}
+
+// installJob writes the plist of job unless it is up to date and (re)loads it.
+func (r *initRun) installJob(ctx context.Context, uid int, job launchdJob) error {
+	existing, readErr := os.ReadFile(job.plist)
+	if readErr == nil && string(existing) == job.content {
+		r.say(render.StatusOK, msgInitAgentKept, SanitizeForTerminal(job.plist))
 	} else {
-		if err := writeFileAtomic(plist, []byte(rendered), 0o644); err != nil {
+		if err := writeFileAtomic(job.plist, []byte(job.content), 0o644); err != nil {
 			return err
 		}
-		r.say(render.StatusOK, msgInitAgentWritten, SanitizeForTerminal(plist))
+		r.say(render.StatusOK, msgInitAgentWritten, SanitizeForTerminal(job.plist))
 	}
 
-	domain := fmt.Sprintf("gui/%d", uid)
-	service := domain + "/" + launchd.Label
-	if _, err := r.deps.Launchctl(ctx, "print", service); err == nil {
-		if out, err := r.deps.Launchctl(ctx, "bootout", service); err != nil {
-			return fmt.Errorf("launchctl bootout: %w: %s", err, out)
+	// A job in an unknown state is not booted out; the bootstrap then reports
+	// what is wrong.
+	if loaded, err := serviceIsLoaded(ctx, r.deps.Launchctl, uid, job.label); err == nil && loaded {
+		if err := bootoutJob(ctx, r.deps.Launchctl, uid, job.label); err != nil {
+			return err
 		}
 	}
-	if out, err := r.deps.Launchctl(ctx, "bootstrap", domain, plist); err != nil {
-		return fmt.Errorf("launchctl bootstrap: %w: %s", err, out)
+	if err := bootstrapJob(ctx, r.deps.Launchctl, r.deps.Sleep, uid, job.plist); err != nil {
+		return err
 	}
-	r.say(render.StatusOK, "%s", msgInitAgentLoaded)
+	r.say(render.StatusOK, "%s", job.loadedMsg)
 	return nil
 }
