@@ -71,7 +71,7 @@ func runAgent(cmd *cobra.Command, interval time.Duration) error {
 	if statePath, stateErr := paths.AgentStatePath(); stateErr != nil {
 		logger.Printf("agent binary not recorded: %v", stateErr)
 	} else {
-		recordAgentIdentity(statePath, os.Executable, logger.Printf)
+		recordLaunchdAgentIdentity(os.Getppid(), statePath, os.Executable, logger.Printf)
 	}
 
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
@@ -147,6 +147,19 @@ func recordAgentIdentity(statePath string, executable func() (string, error), lo
 	if err := agentstate.Write(statePath, id); err != nil {
 		logf("agent binary not recorded: %v", err)
 	}
+}
+
+// launchdPID is the process ID of launchd, the parent of every agent it runs.
+const launchdPID = 1
+
+// recordLaunchdAgentIdentity records the identity only when launchd started
+// this process. `doctor` and `agent restart` read it as what the launchd agent
+// runs, so a run in a terminal must not change it.
+func recordLaunchdAgentIdentity(parentPID int, statePath string, executable func() (string, error), logf func(format string, args ...any)) {
+	if parentPID != launchdPID {
+		return
+	}
+	recordAgentIdentity(statePath, executable, logf)
 }
 
 // runningIdentity returns the identity of the binary that executable names.

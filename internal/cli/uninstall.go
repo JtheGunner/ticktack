@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/JtheGunner/ticktack/internal/agentstate"
 	"github.com/JtheGunner/ticktack/internal/collector/title"
 	"github.com/JtheGunner/ticktack/internal/logfile"
 	"github.com/JtheGunner/ticktack/internal/paths"
@@ -304,6 +306,25 @@ func (r *uninstallRun) stateStep() {
 			r.say(render.StatusFail, msgUninstallStateFailed, SanitizeForTerminal(err.Error()))
 			continue
 		}
+		r.removeFile(path, msgUninstallStateRemoved, msgUninstallStateMissing, msgUninstallStateFailed)
+	}
+	r.strayStateStep()
+}
+
+// strayStateStep removes the temp files of interrupted state writes. They are
+// reported only when they exist.
+func (r *uninstallRun) strayStateStep() {
+	statePath, err := r.deps.AgentStatePath()
+	if err != nil {
+		// stateStep reported it.
+		return
+	}
+	stray, err := agentstate.StrayFiles(filepath.Dir(statePath))
+	if err != nil {
+		r.say(render.StatusFail, msgUninstallStateFailed, SanitizeForTerminal(err.Error()))
+		return
+	}
+	for _, path := range stray {
 		r.removeFile(path, msgUninstallStateRemoved, msgUninstallStateMissing, msgUninstallStateFailed)
 	}
 }

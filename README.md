@@ -189,7 +189,7 @@ A refresh can be refused. The agent still starts. The refusal is written to the 
 |---|---|
 | A job definition holds settings of your own that a rewrite would drop. | `ticktack init` replaces the definition without them. To keep them, update the file by hand; the `doctor` warning then stays, and comes back after later upgrades. |
 | The ticktack block in a startup file is broken: it needs exactly one begin and one end marker, in this order, each on its own line. | Repair the markers by hand, then run `ticktack init`. |
-| One startup file serves more than one shell, for example through a symlink. | Give each shell its own startup file, then run `ticktack init`. While the file stays shared, `ticktack init` writes the hook of the shell you run it for, and the warning comes back after every upgrade. |
+| One startup file serves more than one shell, for example through a symlink. | Give each shell its own startup file, then run `ticktack init`. While the file stays shared, `ticktack init` writes the hook of the shell you run it for, and the warning comes back shortly after each `ticktack init` and after every upgrade. |
 
 ### What you have to do
 

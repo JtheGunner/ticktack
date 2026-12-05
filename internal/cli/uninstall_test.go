@@ -732,3 +732,20 @@ func TestRemoveManagedBlockReversesUpsert(t *testing.T) {
 		}
 	}
 }
+
+func TestUninstallRemovesStrayStateTempFiles(t *testing.T) {
+	env, deps := newInstalledEnv(t, "")
+	stray := filepath.Join(filepath.Dir(env.state), ".agent-state-123456")
+	other := filepath.Join(filepath.Dir(env.state), "keep.txt")
+	for _, path := range []string{stray, other} {
+		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := runUninstall(context.Background(), deps, true); err != nil {
+		t.Fatalf("uninstall: %v\n%s", err, env.out)
+	}
+	if fileExists(stray) || !fileExists(other) {
+		t.Errorf("stray exists = %v, other exists = %v, want false and true", fileExists(stray), fileExists(other))
+	}
+}

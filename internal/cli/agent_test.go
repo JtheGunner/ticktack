@@ -234,3 +234,30 @@ func TestPauseFlagCheckIsFailClosed(t *testing.T) {
 		t.Error("a flag that cannot be read must count as paused")
 	}
 }
+
+// Only the agent that launchd runs may say what the agent runs: a run in a
+// terminal would make an old launchd agent count as current.
+func TestRecordLaunchdAgentIdentity(t *testing.T) {
+	tests := []struct {
+		name      string
+		parentPID int
+		want      bool
+	}{
+		{name: "started by launchd", parentPID: 1, want: true},
+		{name: "started from a shell", parentPID: 4242},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			binary := filepath.Join(dir, "ticktack")
+			if err := os.WriteFile(binary, []byte("x"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			statePath := filepath.Join(dir, "agent-state.json")
+			recordLaunchdAgentIdentity(tt.parentPID, statePath, func() (string, error) { return binary, nil }, t.Logf)
+			if got := fileExists(statePath); got != tt.want {
+				t.Errorf("recorded = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

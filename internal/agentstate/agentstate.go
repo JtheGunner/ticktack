@@ -8,8 +8,30 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
+
+// tempPrefix starts the name of every temp file a write goes through.
+const tempPrefix = ".agent-state-"
+
+// StrayFiles returns the temp files that interrupted writes left in dir.
+func StrayFiles(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list state directory: %w", err)
+	}
+	var stray []string
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasPrefix(e.Name(), tempPrefix) {
+			stray = append(stray, filepath.Join(dir, e.Name()))
+		}
+	}
+	return stray, nil
+}
 
 // Identity tells one installed binary from another.
 type Identity struct {
@@ -84,7 +106,7 @@ func writeJSON(file string, value any) error {
 		return fmt.Errorf("create state directory: %w", err)
 	}
 	// CreateTemp creates the file with mode 0600.
-	tmp, err := os.CreateTemp(dir, ".agent-state-*")
+	tmp, err := os.CreateTemp(dir, tempPrefix+"*")
 	if err != nil {
 		return fmt.Errorf("create temp file: %w", err)
 	}
