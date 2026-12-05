@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="256" height="256" role="img" aria-label="ticktack">
+  <defs>
+    <!-- Two vertical gradients, one per half, follow the colour along the ring. -->
+    <linearGradient id="right" gradientUnits="userSpaceOnUse" x1="0" y1="5.8" x2="0" y2="59">
+      <stop offset="0" stop-color="#0ea5e9"/>
+      <stop offset=".5" stop-color="#18b5a4"/>
+      <stop offset="1" stop-color="#22c55e"/>
+    </linearGradient>
+    <linearGradient id="left" gradientUnits="userSpaceOnUse" x1="0" y1="59" x2="0" y2="5.8">
+      <stop offset="0" stop-color="#22c55e"/>
+      <stop offset=".5" stop-color="#568eaa"/>
+      <stop offset="1" stop-color="#8b5cf6"/>
+    </linearGradient>
+  </defs>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M38.53 5.8A27 27 0 0 1 32 59" stroke="url(#right)" stroke-width="6"/>
+    <path d="M32 59A27 27 0 0 1 25.47 5.8" stroke="url(#left)" stroke-width="6"/>
+    <path d="M32 19V32L41 38" stroke="#0f172a" stroke-width="3.5"/>
+  </g>
+</svg>

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="32" height="32" role="img" aria-label="ticktack">
+  <!-- For 16 and 32 px: heavier ring, wider gap, no hands. -->
+  <defs>
+    <linearGradient id="right" gradientUnits="userSpaceOnUse" x1="0" y1="10.07" x2="0" y2="56">
+      <stop offset="0" stop-color="#0ea5e9"/>
+      <stop offset="1" stop-color="#22c55e"/>
+    </linearGradient>
+    <linearGradient id="left" gradientUnits="userSpaceOnUse" x1="0" y1="56" x2="0" y2="10.07">
+      <stop offset="0" stop-color="#22c55e"/>
+      <stop offset="1" stop-color="#8b5cf6"/>
+    </linearGradient>
+  </defs>
+  <g fill="none" stroke-width="11" stroke-linecap="round">
+    <path d="M41.76 10.07A24 24 0 0 1 32 56" stroke="url(#right)"/>
+    <path d="M32 56A24 24 0 0 1 22.24 10.07" stroke="url(#left)"/>
+  </g>
+</svg>
