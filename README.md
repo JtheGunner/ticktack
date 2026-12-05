@@ -1,6 +1,11 @@
 <div align="center">
 
-# ⏱️ ticktack
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/lockup-dark.svg">
+    <img src="assets/logo/lockup-light.svg" alt="ticktack" width="360">
+  </picture>
+</h1>
 
 **Passive time tracking that ends in reviewed YouTrack work items.**
 It watches when you are at the keyboard and which repository and branch you work on, then proposes the time sheet. You review it before anything is booked.

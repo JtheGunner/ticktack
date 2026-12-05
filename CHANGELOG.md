@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A logo, as SVG files in `assets/logo/` with variants for light and dark backgrounds, one colour and small sizes. The README shows it, and `social-preview.png` is the link preview image.
+
 ## [0.6.0] - 2026-12-05
 
 ### Added
