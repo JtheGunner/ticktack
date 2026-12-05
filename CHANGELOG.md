@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-05
+
 ### Added
 
 - Upgrades apply themselves. `ticktack init` also installs an update job (`dev.ticktack.updater`) that runs at login, hourly and when the install location changes. After an upgrade it restarts the agent and refreshes the installed shell hook block and job definitions, always through the newly installed binary. The files are refreshed once per installed binary, also when the agent already runs it after a login. A refused refresh (settings of your own in a job definition, a broken ticktack block in a startup file) is written to the log and reported by `ticktack doctor`. `ticktack uninstall` removes the job and the state files of the agent. Coming from an earlier version, run `ticktack init` once.
@@ -212,7 +214,8 @@ First public release.
 - The git scan (`ticktack scan` and the agent scan) now honours the configured `ticket_pattern` instead of always using the default.
 - The ActivityWatch URL check rejects IPv4-mapped IPv6 (`[::ffff:127.0.0.1]`) and zoned loopback addresses; numerically encoded and `localhost`-lookalike hosts stay rejected.
 
-[Unreleased]: https://github.com/JtheGunner/ticktack/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/JtheGunner/ticktack/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/JtheGunner/ticktack/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/JtheGunner/ticktack/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/JtheGunner/ticktack/compare/v0.3.5...v0.4.0
 [0.3.5]: https://github.com/JtheGunner/ticktack/compare/v0.3.4...v0.3.5
