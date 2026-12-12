@@ -473,7 +473,7 @@ All of these are **off by default** and can be enabled independently.
 
 #### IDE projects
 
-With window-title hints enabled, ticktack reads the project name from the title of the frontmost IDE window: JetBrains IDEs, Android Studio, VS Code, VS Code Insiders, VSCodium, Code - OSS, Cursor, Antigravity and Xcode. The name leads to a repository in this order:
+With window-title hints enabled, ticktack reads the project name from the title of the frontmost IDE window: JetBrains IDEs, Android Studio, VS Code, VS Code Insiders, VSCodium, Code - OSS, Cursor, Antigravity, Antigravity IDE and Xcode. It expects the default window title of the IDE; with a changed window title setting the name can be missed or wrong. Antigravity IDE puts the project first (`project — file`), so only that first part is read and a ticket ID in a file name is ignored. The name leads to a repository in this order:
 
 1. An entry in `[titlehint.projects]` always wins.
 2. Otherwise the repository below `repo_roots` whose folder name is exactly the project name (case-sensitive). Only direct subfolders with `.git` count; `repo_paths` entries are not searched. If two roots hold a repository of that name, none is chosen.

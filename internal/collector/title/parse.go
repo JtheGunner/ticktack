@@ -47,10 +47,11 @@ var appRules = []appRule{
 		exact: []string{
 			"com.microsoft.VSCode", "com.microsoft.VSCodeInsiders", "com.vscodium",
 			"com.visualstudio.code.oss", "com.todesktop.230313mzl4w4u92",
-			"com.google.antigravity", "com.google.antigravity-ide",
+			"com.google.antigravity",
 		},
 		project: vsCodeProject,
 	},
+	{exact: []string{"com.google.antigravity-ide"}, project: antigravityIDEProject},
 	{exact: []string{"com.apple.dt.Xcode"}, project: xcodeProject},
 	{
 		exact: []string{
@@ -151,11 +152,29 @@ func vsCodeProject(title string) string {
 	if len(segments) == 2 && !vsCodeAppNames[strings.TrimSpace(segments[1])] {
 		index = 1
 	}
-	project := strings.TrimSpace(segments[index])
+	segment := strings.TrimSpace(segments[index])
 	if index == 0 {
-		project = strings.TrimSpace(strings.TrimPrefix(project, "● "))
+		segment = strings.TrimPrefix(segment, "● ")
 	}
-	project = strings.TrimPrefix(project, "[Extension Development Host] ")
+	return vsCodeRootName(segment)
+}
+
+// antigravityIDEProject handles "project — file" and
+// "project — profile — file". Antigravity IDE is a VS Code fork whose default
+// window title starts with the project, so the first segment is the project
+// and no later segment is ever read. A single segment names no project.
+func antigravityIDEProject(title string) string {
+	first, _, found := strings.Cut(title, " — ")
+	if !found {
+		return ""
+	}
+	return vsCodeRootName(strings.TrimPrefix(strings.TrimSpace(first), "● "))
+}
+
+// vsCodeRootName turns the title segment that names the opened folder or
+// workspace into the project name. It returns "" for titles that name none.
+func vsCodeRootName(segment string) string {
+	project := strings.TrimPrefix(strings.TrimSpace(segment), "[Extension Development Host] ")
 	project = strings.TrimSpace(strings.TrimSuffix(project, " (Workspace)"))
 	if genericVSCodeTitles[strings.ToLower(project)] || strings.HasPrefix(strings.ToLower(project), "untitled-") {
 		return ""
