@@ -216,4 +216,9 @@ const (
 confirm, reassign, discard, mark as break or split entries. Only confirmed
 items are booked by ` + "`ticktack sync`" + `. Corrections are stored as overrides.`
 	msgReviewDayFlag = "day to review as YYYY-MM-DD (default: today)"
+	msgReviewAllFlag = "review every past day that is still open, oldest first"
+
+	msgReviewAllDay         = "Day %d of %d: n goes to the next day, q ends the review."
+	msgReviewAllNothingOpen = "No past day is waiting for review."
+	msgReviewAllNextStep    = "Book the confirmed days with `ticktack sync --all`."
 )

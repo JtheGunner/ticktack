@@ -54,7 +54,7 @@ const (
 	ActionWouldRepair    Action = "dry-run-would-repair"
 	ActionWouldDelete    Action = "dry-run-would-delete"
 	skipReasonNoTicket          = "no ticket"
-	skipReasonUnchanged         = "unchanged"
+	UnchangedReason             = "unchanged"
 	entryActionCreated          = "created"
 	entryActionUpdated          = "updated"
 	entryActionRecovered        = "recovered"
@@ -689,7 +689,7 @@ func (r *syncRun) verifyBooked(ctx context.Context, work sink.WorkItem, row stor
 		return failed(res, err)
 	}
 	if exists {
-		res.Action, res.Reason = ActionSkipped, skipReasonUnchanged
+		res.Action, res.Reason = ActionSkipped, UnchangedReason
 		return res, nil
 	}
 	id, found, err := r.sink.FindByMarker(ctx, work.Issue, Marker(res.Key))
