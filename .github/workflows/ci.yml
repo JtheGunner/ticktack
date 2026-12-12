@@ -79,7 +79,9 @@ jobs:
       # The disk of the self-hosted runner is slow to sync, and most tests write
       # SQLite databases into t.TempDir(). -exec moves the temporary directories
       # of the test binaries into memory. Builds stay on disk, because /dev/shm
-      # is small and usually mounted noexec.
+      # is small and usually mounted noexec. For the same reason, packages whose
+      # tests run scripts from a temporary directory stay on disk: add any new
+      # one to the list below, or its tests are skipped or weakened.
       - name: Keep test files in memory
         if: runner.environment == 'self-hosted'
         shell: bash
@@ -90,9 +92,19 @@ jobs:
             echo "::warning::/dev/shm is missing or too small, test files stay on disk"
             exit 0
           fi
+          wrapper=$RUNNER_TEMP/test-in-memory
+          cat > "$wrapper" <<EOF
+          #!/bin/sh
+          # go test runs each test binary in its package directory.
+          case "\$(pwd)" in
+            */internal/collector/git | */internal/shellhook) exec "\$@" ;;
+          esac
+          TMPDIR=$dir GOTMPDIR=$dir exec "\$@"
+          EOF
+          chmod +x "$wrapper"
           {
             echo "TEST_MEMORY_DIR=$dir"
-            echo "GOFLAGS='-exec=env TMPDIR=$dir GOTMPDIR=$dir'"
+            echo "GOFLAGS=-exec=$wrapper"
           } >> "$GITHUB_ENV"
       # The e2e test sits behind the "e2e" build tag and is never selected here.
       - run: make test
