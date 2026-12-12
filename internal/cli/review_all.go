@@ -32,17 +32,22 @@ func runReviewAll(ctx context.Context, deps reviewDeps) error {
 	defer func() { _ = st.Close() }()
 
 	opts := suggestionOptions(ctx, deps, cfg, st)
-	days, err := openDays(ctx, st, cfg, civilDayOf(deps.Now(), loc))
+	days, unreadable, err := openDays(ctx, st, cfg, civilDayOf(deps.Now(), loc))
 	if err != nil {
 		return err
 	}
 	say := func(s render.Status, text string) { _, _ = fmt.Fprintln(deps.Out, deps.Render.Gutter(s, text)) }
+	for _, err := range unreadable {
+		say(render.StatusFail, SanitizeForTerminal(err.Error()))
+	}
 	if len(days) == 0 {
-		say(render.StatusInfo, msgReviewAllNothingOpen)
-		return nil
+		if len(unreadable) == 0 {
+			say(render.StatusInfo, msgReviewAllNothingOpen)
+		}
+		return errors.Join(unreadable...)
 	}
 	in := bufio.NewScanner(deps.In)
-	var errs []error
+	errs := unreadable
 	confirmed := 0
 	for i, day := range days {
 		session, err := review.NewSession(ctx, st, cfg, day, deps.Now, opts...)
@@ -71,45 +76,60 @@ func runReviewAll(ctx context.Context, deps reviewDeps) error {
 
 // openDays returns the days before today that wait for a review: they have an
 // item that is unassigned or not confirmed, or a total above the cap that was
-// not acknowledged. Archived days cannot be derived any more, and a day booked
-// without any confirmation was booked by the autopilot.
-func openDays(ctx context.Context, st reviewStore, cfg config.Config, today civil.Date) ([]civil.Date, error) {
+// not acknowledged. Archived days cannot be derived any more, and a day whose
+// whole time the auto mode booked needs no review. A day that cannot be read
+// is returned in unreadable and does not stop the others.
+func openDays(ctx context.Context, st reviewStore, cfg config.Config, today civil.Date) (days []civil.Date, unreadable []error, err error) {
 	first, found, err := st.EarliestEventAt(ctx)
 	if err != nil || !found {
-		return nil, err
+		return nil, nil, err
 	}
-	var out []civil.Date
 	for day := civilDayOf(first, cfg.Location); day.Before(today); day = day.AddDays(1) {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		_, archived, err := st.ArchivedDay(ctx, day.String())
+		open, err := isOpenDay(ctx, st, cfg, day)
 		if err != nil {
-			return nil, err
-		}
-		if archived {
+			unreadable = append(unreadable, fmt.Errorf("%s: %w", day, err))
 			continue
 		}
-		confirmations, err := st.Confirmations(ctx, day.String())
-		if err != nil {
-			return nil, err
-		}
-		if len(confirmations) == 0 {
-			booked, err := st.LedgerRowsForDate(ctx, day.String())
-			if err != nil {
-				return nil, err
-			}
-			if len(booked) > 0 {
-				continue
-			}
-		}
-		pending, err := review.Pending(ctx, st, cfg, day)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", day, err)
-		}
-		if pending {
-			out = append(out, day)
+		if open {
+			days = append(days, day)
 		}
 	}
-	return out, nil
+	return days, unreadable, nil
+}
+
+func isOpenDay(ctx context.Context, st reviewStore, cfg config.Config, day civil.Date) (bool, error) {
+	_, archived, err := st.ArchivedDay(ctx, day.String())
+	if err != nil || archived {
+		return false, err
+	}
+	booked, err := fullyBookedByAuto(ctx, st, cfg, day)
+	if err != nil || booked {
+		return false, err
+	}
+	return review.Pending(ctx, st, cfg, day)
+}
+
+// fullyBookedByAuto reports whether the day was booked without any
+// confirmation, which only the auto mode does, and no time of it is left.
+func fullyBookedByAuto(ctx context.Context, st reviewStore, cfg config.Config, day civil.Date) (bool, error) {
+	confirmations, err := st.Confirmations(ctx, day.String())
+	if err != nil || len(confirmations) > 0 {
+		return false, err
+	}
+	rows, err := st.LedgerRowsForDate(ctx, day.String())
+	if err != nil || len(rows) == 0 {
+		return false, err
+	}
+	d, err := review.LoadDay(ctx, st, cfg, day)
+	if err != nil {
+		return false, err
+	}
+	booked := 0
+	for _, row := range rows {
+		booked += row.Minutes
+	}
+	return booked >= d.TotalMinutes, nil
 }

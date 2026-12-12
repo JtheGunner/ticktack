@@ -258,7 +258,7 @@ ticktack review --all   # every past day that is still open, oldest first
 ticktack sync --all     # every day with confirmed items
 ```
 
-- `review --all` leaves out today, archived days and days the autopilot booked. Type `n` for the next day and `q` to end the run; what you confirmed stays.
+- `review --all` leaves out today, archived days and days whose whole time the auto mode already booked. A day where it left time unbooked is shown. Type `n` for the next day and `q` to end the run; what you confirmed stays.
 - `sync --all` includes today and never deletes. A day with a booked work item that would have to be removed is left out as a whole and named, so you can run `ticktack sync --day` for it. A day above the daily cap is named too; the other days are still booked and the command exits with an error.
 
 `ticktack sync` keeps YouTrack in step with the day. The commit subjects in a work item come only from commits whose own branch carries the item's ticket; time moved to a ticket by a pin or a reassignment does not pull in commits from other branches or repositories. A work item booked earlier is deleted when its block was later reassigned, discarded or rounded to zero; `--dry-run` shows the deletion first and `ticktack undo` books the item again with the text it had. A booked item is left alone only when both its minutes and its text are unchanged; a new commit that changes the text updates the item, and `ticktack undo` restores the earlier minutes together with the earlier text. A booking whose item still exists but waits for a new confirmation is left untouched. A booked work item that was deleted in YouTrack is booked again by the next sync and reported as `repaired`.

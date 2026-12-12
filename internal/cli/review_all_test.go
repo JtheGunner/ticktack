@@ -2,11 +2,13 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/JtheGunner/ticktack/internal/config"
+	"github.com/JtheGunner/ticktack/internal/event"
 	"github.com/JtheGunner/ticktack/internal/store"
 )
 
@@ -184,6 +186,65 @@ func TestReviewHelpDescribesAll(t *testing.T) {
 	for _, want := range []string{"--all", `"n"`, `"q"`} {
 		if !strings.Contains(long, want) {
 			t.Errorf("help missing %q:\n%s", want, long)
+		}
+	}
+}
+
+// bookWithoutConfirmation records a booking as the auto mode leaves it.
+func bookWithoutConfirmation(t *testing.T, st *store.Store, day, issue string, minutes int, at time.Time) {
+	t.Helper()
+	ctx := context.Background()
+	run, err := st.BeginSyncRun(ctx, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := issue + "/1"
+	row := store.LedgerRow{Issue: issue, Date: day, Type: "Development", WorkItemID: id, Minutes: minutes, BookedAt: at}
+	entry := store.SyncEntry{Issue: issue, Date: day, Type: "Development", Action: "created", WorkItemID: id, NewMinutes: minutes}
+	if err := st.RecordBooking(ctx, run, row, entry); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The gated auto mode leaves uncertain time unbooked; that rest is still open.
+func TestReviewAllOffersDayThatWasBookedOnlyInPart(t *testing.T) {
+	deps, st, out := reviewAllDeps(t, "q\n")
+	bookWithoutConfirmation(t, st, "2026-01-05", "ABC-1", 30, deps.Now())
+
+	if err := runReviewAll(context.Background(), deps); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out(), "Review for 2026-01-05") {
+		t.Fatalf("day with unbooked time left out:\n%s", out())
+	}
+}
+
+// brokenDayStore fails to read the overrides of one day.
+type brokenDayStore struct {
+	reviewStore
+	day time.Time
+}
+
+func (b brokenDayStore) Overrides(ctx context.Context, from, to time.Time) ([]event.Override, error) {
+	if from.Equal(b.day) {
+		return nil, errors.New("broken day")
+	}
+	return b.reviewStore.Overrides(ctx, from, to)
+}
+
+func TestReviewAllReportsAnUnreadableDayAndShowsTheOthers(t *testing.T) {
+	deps, st, out := reviewAllDeps(t, "n\nn\n")
+	deps.OpenStore = func() (reviewStore, error) {
+		return brokenDayStore{nopCloseStore{st}, time.Date(2026, 1, 6, 0, 0, 0, 0, time.UTC)}, nil
+	}
+
+	err := runReviewAll(context.Background(), deps)
+	if err == nil || !strings.Contains(err.Error(), "2026-01-06") {
+		t.Fatalf("err = %v", err)
+	}
+	for _, want := range []string{"broken day", "Review for 2026-01-05", "Review for 2026-01-07"} {
+		if !strings.Contains(out(), want) {
+			t.Errorf("output missing %q:\n%s", want, out())
 		}
 	}
 }
