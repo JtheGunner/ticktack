@@ -7,6 +7,8 @@
     [1m[36mt[0m[0m [35m<block> <ticket>[0m           Assign or fill idle time     [2mt 3 ABC-12[0m
     [1m[36mu[0m[0m [35m<block> <n>[0m                Take suggestion <n>          [2mu 3 2[0m
     [1m[36mr[0m[0m [35m[repo][0m                     Remember last assignment     [2mr[0m
+    [1m[36mm[0m[0m [35m<n>[0m                        Create suggested rule        [2mm 1[0m
+    [1m[36mx[0m[0m [35m<n>[0m                        Reject suggested rule        [2mx 1[0m
   [1mConfirm[0m
     [1m[36mc[0m[0m [35m<block>[0m                    Confirm a block              [2mc 3[0m
     [1m[36my[0m[0m                            Confirm all assigned blocks  [2my[0m

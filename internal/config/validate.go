@@ -18,6 +18,7 @@ const (
 	msgZeroFixRemove      = "remove the line to use the default"
 	msgZeroFixRounding    = "use \"1m\" to book exact minutes"
 	msgZeroFixDailyCap    = "set daily_cap_enabled = false to turn the cap off"
+	msgZeroFixMaxDay      = "remove the line to turn the limit off"
 	msgRoundingNotMinutes = "rounding must be a multiple of whole minutes such as \"5m\" or \"15m\", got %q"
 	msgURLNotAbsolute     = "youtrack_url %q is not an absolute URL"
 	msgURLNotHTTPS        = "youtrack_url must start with \"https://\" so the token is never sent in clear text; " +

@@ -6,6 +6,7 @@ package auto
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/JtheGunner/ticktack/internal/config"
 	"github.com/JtheGunner/ticktack/internal/resolver"
@@ -16,6 +17,8 @@ import (
 const (
 	ReasonUnassigned = "unassigned time needs a ticket"
 	ReasonOverCap    = "day total exceeds the daily cap: a capped day needs a human"
+	// ReasonOverMaxDay marks a day above the autopilot's own limit.
+	ReasonOverMaxDay = "day total exceeds autopilot_max_day: review and sync the day"
 	// ReasonStandardTask explains time left unbooked because its standard task
 	// does not exist yet and auto mode may not create it unasked.
 	ReasonStandardTask = "standard task does not exist yet: confirm creating it with `ticktack sync`"
@@ -81,6 +84,9 @@ type Selection struct {
 	CapExceeded  bool
 	TotalMinutes int
 	CapMinutes   int
+	// MaxDay is the autopilot's own limit, set only when the day total is above
+	// it; then nothing is booked.
+	MaxDay time.Duration
 }
 
 // Resolve applies the outcome of providing standard tasks: items whose ticket
@@ -232,4 +238,26 @@ func Select(items []sessionizer.DayItem, tierOf TierOf, capMinutes int) Selectio
 		sel.Book = append(sel.Book, e)
 	}
 	return sel
+}
+
+// SelectAboveMaxDay judges one day against the autopilot's own limit, apart
+// from the daily cap. When the rounded total of all items, time without a
+// ticket included, is strictly above maxDay it returns a selection that skips
+// every item with ReasonOverMaxDay, and true. A maxDay of zero is no limit.
+func SelectAboveMaxDay(items []sessionizer.DayItem, tierOf TierOf, capMinutes int, maxDay time.Duration) (Selection, bool) {
+	sel := Selection{CapMinutes: capMinutes, MaxDay: maxDay}
+	for _, it := range items {
+		sel.TotalMinutes += it.Minutes
+	}
+	if maxDay <= 0 || time.Duration(sel.TotalMinutes)*time.Minute <= maxDay {
+		return Selection{}, false
+	}
+	for _, it := range items {
+		tier := resolver.TierUnknown
+		if t, ok := tierOf(it.Ticket); ok {
+			tier = t
+		}
+		sel.Skipped = append(sel.Skipped, Entry{Item: it, Tier: tier, Reason: ReasonOverMaxDay})
+	}
+	return sel, true
 }

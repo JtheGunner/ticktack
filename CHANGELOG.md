@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `ticktack review` suggests a rule for a repository whose time on at least 3 confirmed days within the last 30 days was always on the same ticket. `m <n>` creates the learned rule, `x <n>` rejects the suggestion for good. Nothing changes without your answer. `ticktack purge` also deletes the rejections.
+- `[auto] autopilot_max_day` is an optional limit for the autopilot alone, for example `"12h0m0s"`. It is off unless set. A day above it is not booked, changed or deleted, also with `daily_cap_enabled = false`; the digest names it and `ticktack doctor` shows the limit. You confirm it in `ticktack review` and book it with `ticktack sync`, which do not look at this setting. Gated mode ignores it.
 - Window-title hints find the repository of an IDE project by its folder name below `repo_roots`, without an entry in `[titlehint.projects]`. The name must match exactly (case-sensitive); a name that two repositories share finds none, and an explicit entry always wins. It is active as soon as `[titlehint] enabled = true` and `repo_roots` are set, after a restart of the agent. A unique match can reach tier `rule` (repo rule or standard task), so auto mode may book that time.
 - Antigravity (`com.google.antigravity`, `com.google.antigravity-ide`) is recognised as an IDE.
 

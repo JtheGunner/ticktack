@@ -51,7 +51,7 @@ func reviewTestDeps(t *testing.T, input string) (reviewDeps, *store.Store, *byte
 }
 
 func TestReviewCommandScriptedSession(t *testing.T) {
-	deps, st, out := reviewTestDeps(t, "t 1 def-2\nx\nc 9\ns 1 09:30\nABC-1\ny\nq\n")
+	deps, st, out := reviewTestDeps(t, "t 1 def-2\nk\nc 9\ns 1 09:30\nABC-1\ny\nq\n")
 	if err := runReview(context.Background(), deps, "2026-01-05"); err != nil {
 		t.Fatal(err)
 	}

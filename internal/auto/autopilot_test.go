@@ -3,11 +3,60 @@ package auto
 import (
 	"reflect"
 	"testing"
+	"time"
 
 	"cloud.google.com/go/civil"
 
 	"github.com/JtheGunner/ticktack/internal/config"
+	"github.com/JtheGunner/ticktack/internal/resolver"
+	"github.com/JtheGunner/ticktack/internal/sessionizer"
 )
+
+func TestSelectAboveMaxDay(t *testing.T) {
+	// 180 minutes in total, a third of them without a ticket.
+	items := []sessionizer.DayItem{
+		{Ticket: "ABC-1", Minutes: 60},
+		{Ticket: "ABC-2", Minutes: 60},
+		{Ticket: "", Minutes: 60},
+	}
+	tierOf := func(string) (resolver.Tier, bool) { return resolver.TierExplicit, true }
+	tests := []struct {
+		name       string
+		maxDay     time.Duration
+		capMinutes int
+		want       bool
+	}{
+		{"not set", 0, 0, false},
+		{"below the limit", 4 * time.Hour, 0, false},
+		{"exactly the limit", 3 * time.Hour, 0, false},
+		{"one second below the total", 3*time.Hour - time.Second, 0, true},
+		{"above the limit", 2 * time.Hour, 0, true},
+		{"above the limit and the daily cap", 2 * time.Hour, 60, true},
+		{"above the daily cap only", 4 * time.Hour, 60, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sel, above := SelectAboveMaxDay(items, tierOf, tt.capMinutes, tt.maxDay)
+			if above != tt.want {
+				t.Fatalf("above = %v, want %v", above, tt.want)
+			}
+			if !above {
+				return
+			}
+			if len(sel.Book) != 0 || len(sel.Skipped) != len(items) || sel.CapExceeded {
+				t.Fatalf("selection = %+v, want every item skipped and only the own limit set", sel)
+			}
+			if sel.MaxDay != tt.maxDay || sel.TotalMinutes != 180 {
+				t.Errorf("limit %v, total %d", sel.MaxDay, sel.TotalMinutes)
+			}
+			for _, e := range sel.Skipped {
+				if e.Reason != ReasonOverMaxDay {
+					t.Errorf("reason = %q", e.Reason)
+				}
+			}
+		})
+	}
+}
 
 func TestAutopilotDaysAreCompletedDaysOldestFirst(t *testing.T) {
 	today := civil.Date{Year: 2026, Month: 3, Day: 2}

@@ -7,6 +7,8 @@
     t <block> <ticket>           Assign or fill idle time     t 3 ABC-12
     u <block> <n>                Take suggestion <n>          u 3 2
     r [repo]                     Remember last assignment     r
+    m <n>                        Create suggested rule        m 1
+    x <n>                        Reject suggested rule        x 1
   Confirm
     c <block>                    Confirm a block              c 3
     y                            Confirm all assigned blocks  y

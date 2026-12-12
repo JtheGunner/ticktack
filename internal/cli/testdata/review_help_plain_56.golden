@@ -10,6 +10,10 @@
       Take suggestion <n>
     r [repo]
       Remember last assignment
+    m <n>
+      Create suggested rule
+    x <n>
+      Reject suggested rule
   Confirm
     c <block>
       Confirm a block

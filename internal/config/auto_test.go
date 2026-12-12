@@ -3,7 +3,64 @@ package config
 import (
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestLoadParsesAutopilotMaxDay(t *testing.T) {
+	tests := []struct {
+		name string
+		toml string
+		want time.Duration
+	}{
+		{"not set means off", "[auto]\nenabled = true\nmode = \"autopilot\"\n", 0},
+		{"set", "[auto]\nenabled = true\nmode = \"autopilot\"\nautopilot_max_day = \"12h0m0s\"\n", 12 * time.Hour},
+		{"with minutes", "[auto]\nautopilot_max_day = \"9h30m\"\n", 9*time.Hour + 30*time.Minute},
+		{"accepted in gated mode", "[auto]\nenabled = true\nmode = \"gated\"\nautopilot_max_day = \"12h\"\n", 12 * time.Hour},
+		{"independent of the daily cap", "daily_cap_enabled = false\n[auto]\nautopilot_max_day = \"12h\"\n", 12 * time.Hour},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, err := Load(writeConfig(t, tt.toml))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Auto.AutopilotMaxDay != tt.want {
+				t.Errorf("AutopilotMaxDay = %v, want %v", cfg.Auto.AutopilotMaxDay, tt.want)
+			}
+		})
+	}
+}
+
+func TestLoadRejectsInvalidAutopilotMaxDay(t *testing.T) {
+	tests := []struct {
+		name  string
+		value string
+		want  string
+	}{
+		{"zero", `"0"`, "remove the line"},
+		{"zero with units", `"0h0m0s"`, "remove the line"},
+		{"negative", `"-1h"`, "must not be negative"},
+		{"no unit", `"12"`, "auto.autopilot_max_day"},
+		{"not a duration", `"twelve hours"`, "auto.autopilot_max_day"},
+		{"empty", `""`, "auto.autopilot_max_day"},
+		{"a number", `12`, "autopilot_max_day"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Load(writeConfig(t, "[auto]\nautopilot_max_day = "+tt.value+"\n"))
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("autopilot_max_day = %s: err = %v", tt.value, err)
+			}
+		})
+	}
+}
+
+func TestDefaultTOMLDocumentsAutopilotMaxDayAsOff(t *testing.T) {
+	text := DefaultTOML("")
+	if !strings.Contains(text, "# autopilot_max_day = \"12h0m0s\"") {
+		t.Errorf("default config lacks the commented autopilot_max_day:\n%s", text)
+	}
+}
 
 func TestAutoModeIsOffByDefault(t *testing.T) {
 	cfg, err := Load(writeConfig(t, DefaultTOML("")))

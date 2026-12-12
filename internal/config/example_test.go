@@ -64,7 +64,7 @@ func TestExampleConfigDocumentsEveryKey(t *testing.T) {
 		"youtrack_url", "gap_threshold", "min_block_duration", "context_max_age", "rounding", "daily_cap", "daily_cap_enabled",
 		"description_from_commits", "ticket_pattern", "repo_paths", "time_zone", "[[rules]]", "repo =", "ticket =",
 		"[titlehint]", "enabled", "[titlehint.projects]", "[activitywatch]", "url", "hostname",
-		"[auto]", "trusted_days", "[scan]", "interval",
+		"[auto]", "trusted_days", "autopilot_max_day", "[scan]", "interval",
 		"idle_threshold", "repo_roots", "[default_issue]", "project =", "summary =",
 		"[app_classes]", "neutral", "personal", "retention_days",
 	}
