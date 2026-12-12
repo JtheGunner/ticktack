@@ -76,10 +76,35 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      # The disk of the self-hosted runner is slow to sync, and most tests write
+      # SQLite databases into t.TempDir(). -exec moves the temporary directories
+      # of the test binaries into memory. Builds stay on disk, because /dev/shm
+      # is small and usually mounted noexec.
+      - name: Keep test files in memory
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          df -h /dev/shm || true
+          free_kb=$(df -Pk /dev/shm 2>/dev/null | awk 'NR==2 {print $4}')
+          if [ "${free_kb:-0}" -lt 32768 ] || ! dir=$(mktemp -d /dev/shm/ticktack.XXXXXX); then
+            echo "::warning::/dev/shm is missing or too small, test files stay on disk"
+            exit 0
+          fi
+          {
+            echo "TEST_MEMORY_DIR=$dir"
+            echo "GOFLAGS='-exec=env TMPDIR=$dir GOTMPDIR=$dir'"
+          } >> "$GITHUB_ENV"
       # The e2e test sits behind the "e2e" build tag and is never selected here.
       - run: make test
       # The race detector needs cgo, so this step runs with the default CGO setting.
       - run: go test -race ./...
+      - name: Remove test files from memory
+        if: always() && runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          if [ -n "${TEST_MEMORY_DIR:-}" ]; then
+            rm -rf "$TEST_MEMORY_DIR"
+          fi
 
   build:
     name: build
