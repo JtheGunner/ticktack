@@ -133,6 +133,7 @@ type Tx interface {
 	UpdateLearnedRule(ctx context.Context, r LearnedRule) error
 	DeleteLearnedRule(ctx context.Context, id int64) error
 	RecordRuleChange(ctx context.Context, c RuleChange) error
+	RejectRuleSuggestion(ctx context.Context, r RejectedRuleSuggestion) error
 	SaveReviewRecord(ctx context.Context, r ReviewRecord) (int64, error)
 }
 

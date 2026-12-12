@@ -280,12 +280,22 @@ Inside `ticktack review` the prompt accepts:
 | 🎫 | `t N TICKET` | Assign block N to a ticket. On an idle gap this fills the gap. |
 | 💡 | `u N K` | Take suggestion K for block N. |
 | 🧠 | `r` | Remember the last reassignment as a rule. |
+| 🔁 | `m N` | Create the rule of rule suggestion N. |
+| 🚫 | `x N` | Reject rule suggestion N for good. |
 | ✂️ | `s N HH:MM [TICKET]` | Split block N. Without a ticket the second part keeps the ticket; on an override block (reassigned or filled) that does nothing, so it is refused. Without an answer to the ticket question (end of input, Ctrl-C) nothing is split. |
 | ☕ | `b N` | Mark block N or an idle gap as a break: not booked, shown as its own sum. |
 | 🗑️ | `d N` | Discard block N, or dismiss an idle gap. |
 | ↩️ | `z` | Undo the last action of this session. Repeat to go further back. |
 | ⚠️ | `a` | Acknowledge the daily cap. |
 | 🚪 | `q` | Quit. |
+
+**Rule suggestions.** When your confirmed days show that a repository always belongs to the same ticket, `review` (also with `--all`) lists a numbered suggestion below the day. `m N` turns it into a learned rule for the whole repository, `x N` rejects it. An unanswered suggestion stays open; `y` does not accept it, and `ticktack auto` never does.
+
+- **Consistent history.** Within the last 30 calendar days, today included, at least 3 confirmed days have time in the repository and all of that time is on the same ticket. Both numbers are fixed. Unconfirmed, discarded and paused time counts neither way, and archived days are skipped.
+- **Time that counts.** Only time a learned rule would change: no ticket in the branch, no rule, no manual switch. Time that stayed on a [standard task](#️-standard-tasks) yields no suggestion for that task, and it speaks against any other ticket.
+- **No suggestion** when a `[[rules]]` entry or a learned rule, also one for a single branch, already covers the repository.
+- **Accepting** writes the same kind of rule as `r`: `ticktack map` lists and removes it, it is not a correction for the trust gate of auto mode, and it applies to past days too. Overrides stay as they are; an item whose minutes change needs a new confirmation. `z` does not take it back.
+- **Rejecting** holds for that repository and ticket. Another ticket may be suggested for the repository later. There is no command to take a rejection back; `ticktack purge` empties the list together with all other data.
 
 **Idle gaps.** A hole of at least `gap_threshold` between two stretches of presence on the same day (a meeting without keyboard, say) shows up as an `idle gap` entry. Time before the first and after the last presence of the day is never offered, and neither is time in a `personal` app (see `[app_classes]`): it is not counted and a fill never covers it. You can fill the gap with a ticket (`t`; `s` fills only the part after the split time), mark it as a break (`b`) or discard it (`d`). A filled gap becomes an `explicit` block with the reason `manuell gefüllt`; it is the only way time without presence enters a day, and only through your action in review, so no duration is derived from context and `ticktack auto` never fills a gap. A gap that was filled, marked or discarded is not offered again. `ticktack explain` names a manual fill.
 
@@ -394,7 +404,7 @@ Resolution order for a block:
 | 🧰 | `ticktack init`                 | Set up config, token, shell hook, launchd agent and update job (`--yes`, `--url`, `--shell`, `--skip-config`, `--skip-token`, `--skip-hook`, `--skip-agent`, `--skip-alias`, `--print-snippet SHELL`). |
 | 🗺️ | `ticktack map`                  | List and edit rules: `map list`, `map add --repo R [--branch B] TICKET`, `map edit ID`, `map rm ID`. |
 | ⏸️ | `ticktack pause`                | Pause all capture. Time inside a pause is never stored, also not by a later scan or import. |
-| 🗑️ | `ticktack purge`                | Empty the local database: events, overrides, ledger and sync history, review state, learned rules, digests, the cached project list, standard tasks, the consent to create them, the list of archived days and the autopilot holds (`--yes` skips the prompt). Config, token, agent and shell hook stay. |
+| 🗑️ | `ticktack purge`                | Empty the local database: events, overrides, ledger and sync history, review state, learned rules, digests, the cached project list, standard tasks, the consent to create them, the list of archived days, the autopilot holds and rejected rule suggestions (`--yes` skips the prompt). Config, token, agent and shell hook stay. |
 | 🧽 | `ticktack purge --expired`      | Delete only the raw events of fully booked days older than `retention_days` (`--dry-run` prints the number of events and days without deleting; `--yes` skips the prompt). The days can no longer be re-derived. See [Retention](#retention). |
 | ▶️ | `ticktack resume`               | Resume capture after a pause.                                                        |
 | ✅ | `ticktack review`               | Review the day's blocks and confirm what may be booked (`--day`, `--all`).                    |

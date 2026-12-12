@@ -239,6 +239,8 @@ func (r *reviewRun) show() {
 	entries := r.s.Entries()
 	if len(entries) == 0 {
 		r.say(render.StatusInfo, fmt.Sprintf(msgReviewNoEntries, r.day))
+		// Still shown, so m and x never act on a suggestion nobody saw.
+		r.showRuleSuggestions()
 		return
 	}
 	rows := make([][]string, 0, len(entries))
@@ -269,6 +271,7 @@ func (r *reviewRun) show() {
 	if w := r.s.CapWarning(); w != nil {
 		r.say(render.StatusWarn, msgReviewCapWarning(*w))
 	}
+	r.showRuleSuggestions()
 	r.println("")
 	r.showLines(reviewKeyBarLines(r.render))
 	if r.hint != "" {
@@ -356,6 +359,50 @@ func (r *reviewRun) showSuggestions(e review.Entry) {
 	}
 }
 
+// showRuleSuggestions prints the open rule suggestions. They are a
+// convenience: when the history cannot be read the review goes on.
+func (r *reviewRun) showRuleSuggestions() {
+	list, err := r.s.RuleSuggestions(r.ctx)
+	if err != nil {
+		r.say(render.StatusWarn, fmt.Sprintf(msgReviewRuleSuggestionsFailed, SanitizeForTerminal(err.Error())))
+		return
+	}
+	if len(list) == 0 {
+		return
+	}
+	r.println("")
+	r.say(render.StatusInfo, msgReviewRuleSuggestions)
+	for _, s := range list {
+		r.println(msgReviewRuleSuggestion(s))
+	}
+}
+
+// answerRuleSuggestion accepts ("m") or rejects ("x") a rule suggestion.
+func (r *reviewRun) answerRuleSuggestion(cmd string, args []string) (bool, error) {
+	n := 0
+	if len(args) == 1 {
+		n, _ = strconv.Atoi(args[0])
+	}
+	if n < 1 {
+		r.say(render.StatusWarn, msgReviewUsage(reviewUsage(cmd)))
+		return false, nil
+	}
+	if cmd == "x" {
+		s, err := r.s.RejectRuleSuggestion(r.ctx, n)
+		if err != nil {
+			return false, err
+		}
+		r.say(render.StatusOK, fmt.Sprintf(msgReviewRuleRejected, SanitizeForTerminal(s.Repo), SanitizeForTerminal(s.Ticket)))
+		return true, nil
+	}
+	rule, err := r.s.AcceptRuleSuggestion(r.ctx, n)
+	if err != nil {
+		return false, err
+	}
+	r.say(render.StatusOK, msgReviewRemembered(rule))
+	return true, nil
+}
+
 func (r *reviewRun) offerRemember() {
 	if offer, ok := r.s.Remembering(); ok {
 		r.say(render.StatusInfo, msgReviewRememberOffer(offer))
@@ -421,6 +468,8 @@ func (r *reviewRun) execute(f []string) (refreshed bool, err error) {
 	case "r":
 		err := r.remember(args)
 		return err == nil, err
+	case "m", "x":
+		return r.answerRuleSuggestion(cmd, args)
 	case "z":
 		if len(args) > 0 {
 			r.say(render.StatusWarn, msgReviewUsage(reviewUsage("z")))

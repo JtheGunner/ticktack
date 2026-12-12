@@ -43,6 +43,8 @@ type Store interface {
 	Reader
 	Confirmations(ctx context.Context, day string) ([]store.Confirmation, error)
 	CapAcknowledgementFor(ctx context.Context, day string) (store.CapAcknowledgement, bool, error)
+	ArchivedDay(ctx context.Context, day string) (store.ArchivedDay, bool, error)
+	RejectedRuleSuggestions(ctx context.Context) ([]store.RejectedRuleSuggestion, error)
 	// InTx runs every write of a session action together with its review log
 	// entry in one transaction, so a crash cannot leave the one without the
 	// other.
@@ -391,6 +393,10 @@ type Session struct {
 	fetched    bool
 	candidates []youtrack.Issue
 	pending    *RememberOffer
+
+	// suggestions are the rule suggestions of this session, read once.
+	historyRead bool
+	suggestions []RuleSuggestion
 
 	// started identifies the session in the review log; corrections counts
 	// what it changed so far.
