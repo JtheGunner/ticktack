@@ -21,6 +21,7 @@ import (
 	"github.com/JtheGunner/ticktack/internal/logfile"
 	"github.com/JtheGunner/ticktack/internal/paths"
 	"github.com/JtheGunner/ticktack/internal/pause"
+	"github.com/JtheGunner/ticktack/internal/reporoots"
 	"github.com/JtheGunner/ticktack/internal/store"
 )
 
@@ -98,11 +99,11 @@ func runAgent(cmd *cobra.Command, interval time.Duration) error {
 				Logf:       logger.Printf,
 			}
 		}
-		if titleCollector := newTitleCollector(cfg, title.NewSource(), pausePath, titleStatusPath, interval, notice, logger.Printf); titleCollector != nil {
+		home, homeErr := os.UserHomeDir()
+		if titleCollector := newTitleCollector(cfg, title.NewSource(), home, pausePath, titleStatusPath, interval, notice, logger.Printf); titleCollector != nil {
 			jobs = append(jobs, collectorJob(titleCollector, sink, logger.Printf))
 		}
 		jobs = append(jobs, newRetentionJob(loadRetentionConfig, st, acquireBookingLock, retentionInterval, func() time.Time { return time.Now().Round(0) }, logger.Printf))
-		home, homeErr := os.UserHomeDir()
 		if homeErr != nil {
 			logger.Printf("git scan disabled: %v", homeErr)
 		} else {
@@ -224,12 +225,14 @@ func loadAgentConfig(logf func(format string, args ...any)) (config.Config, bool
 
 // newTitleCollector builds the window-title collector, or returns nil while
 // the feature is disabled. It honours the same pause flag as the presence
-// agent.
+// agent. With repo_roots set, an IDE project name without an entry in
+// [titlehint.projects] is looked up among the repositories below them; home
+// expands "~" in those roots.
 // The collector records the outcome of each title read in the status file at
 // statusPath, which `ticktack doctor` reads; an empty path records nothing.
 // A non-nil notice sees every recorded outcome and points the user to a denied
 // permission.
-func newTitleCollector(cfg config.Config, source title.Source, pausePath, statusPath string, interval time.Duration, notice *titleNotice, logf func(format string, args ...any)) *title.Collector {
+func newTitleCollector(cfg config.Config, source title.Source, home, pausePath, statusPath string, interval time.Duration, notice *titleNotice, logf func(format string, args ...any)) *title.Collector {
 	if !cfg.TitleHint.Enabled {
 		return nil
 	}
@@ -241,7 +244,12 @@ func newTitleCollector(cfg config.Config, source title.Source, pausePath, status
 			status = notice
 		}
 	}
+	var lookup func(string) (string, bool)
+	if len(cfg.RepoRoots) > 0 {
+		lookup = func(project string) (string, bool) { return reporoots.ByName(cfg.RepoRoots, home, project) }
+	}
 	return &title.Collector{
+		Lookup:        lookup,
 		Status:        status,
 		Source:        source,
 		Projects:      cfg.TitleHint.Projects,

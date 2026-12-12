@@ -309,3 +309,68 @@ func TestEventAndHintCarryNoTitleField(t *testing.T) {
 		}
 	}
 }
+
+func TestCollectorLooksUpProjectsWithoutAnExplicitEntry(t *testing.T) {
+	found := map[string]string{"found": "/roots/found", "ticktack": "/roots/ticktack"}
+	tests := []struct {
+		name     string
+		title    string
+		projects map[string]string
+		noLookup bool
+		want     []event.Event
+	}{
+		{
+			name: "unique match", title: "found – main.go",
+			want: []event.Event{{Repo: "/roots/found"}},
+		},
+		{
+			name: "explicit entry wins", title: "ticktack – main.go",
+			projects: map[string]string{"ticktack": "/work/ticktack"},
+			want:     []event.Event{{Repo: "/work/ticktack"}},
+		},
+		{name: "no match", title: "unknown – main.go"},
+		{name: "no lookup configured", title: "found – main.go", noLookup: true},
+		{
+			name: "ticket from the project name survives a miss", title: "ABC-9 – main.go",
+			want: []event.Event{{Ticket: "ABC-9"}},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			src := &Fake{}
+			src.Push("com.jetbrains.goland", tc.title)
+			rec := &recorder{}
+			c := newCollector(src, rec, tc.projects)
+			if !tc.noLookup {
+				c.Lookup = func(name string) (string, bool) {
+					repo, ok := found[name]
+					return repo, ok
+				}
+			}
+			c.Tick(context.Background())
+
+			var want []event.Event
+			for _, e := range tc.want {
+				e.At, e.Source, e.Kind, e.App = testNow, EventSource, event.KindContext, "com.jetbrains.goland"
+				want = append(want, e)
+			}
+			if !reflect.DeepEqual(rec.events, want) {
+				t.Errorf("events = %+v\nwant %+v", rec.events, want)
+			}
+		})
+	}
+}
+
+func TestCollectorDoesNotLookUpOutsideIDEs(t *testing.T) {
+	src := &Fake{}
+	src.Push("com.google.Chrome", "DEF-3 Fix it - YouTrack")
+	src.Push("com.example.unknown", "found — main.go")
+	rec := &recorder{}
+	c := newCollector(src, rec, nil)
+	c.Lookup = func(name string) (string, bool) {
+		t.Errorf("lookup called with %q", name)
+		return "", false
+	}
+	c.Tick(context.Background())
+	c.Tick(context.Background())
+}

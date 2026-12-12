@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -90,7 +91,7 @@ func TestNewTitleCollectorIsOffUnlessEnabled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c := newTitleCollector(cfg, &title.Fake{}, "", "", time.Second, nil, nil); c != nil {
+	if c := newTitleCollector(cfg, &title.Fake{}, "", "", "", time.Second, nil, nil); c != nil {
 		t.Fatal("collector must not exist while the feature is disabled")
 	}
 }
@@ -102,7 +103,7 @@ func TestNewTitleCollectorHonoursPauseFlag(t *testing.T) {
 	src.Push("com.jetbrains.goland", "proj – main.go")
 	src.Push("com.jetbrains.goland", "proj – main.go")
 	sink := &titleRecorder{}
-	c := newTitleCollector(cfg, src, pausePath, "", time.Second, nil, nil)
+	c := newTitleCollector(cfg, src, "", pausePath, "", time.Second, nil, nil)
 	if c == nil {
 		t.Fatal("collector expected")
 	}
@@ -122,12 +123,68 @@ func TestNewTitleCollectorHonoursPauseFlag(t *testing.T) {
 	}
 }
 
+func TestNewTitleCollectorMapsIDEProjectsToRepoRoots(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, repo := range []string{"Projects/found", "Projects/pinned", "Projects/twice", "Other/twice"} {
+		if err := os.MkdirAll(filepath.Join(home, repo, ".git"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	found := filepath.Join(home, "Projects", "found")
+	tests := []struct {
+		name  string
+		roots []string
+		title string
+		want  []string // repos of the stored events
+	}{
+		{name: "unique folder name", title: "main.go — found — Antigravity", want: []string{found}},
+		{name: "explicit entry wins", title: "main.go — pinned — Antigravity", want: []string{"/work/pinned"}},
+		{name: "ambiguous name", title: "main.go — twice — Antigravity"},
+		{name: "unknown name", title: "main.go — SECRET-PROJECT — Antigravity"},
+		{name: "no repo_roots", roots: []string{}, title: "main.go — found — Antigravity"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			roots := tt.roots
+			if roots == nil {
+				roots = []string{"~/Projects", "~/Other"}
+			}
+			cfg := config.Config{
+				RepoRoots: roots,
+				TitleHint: config.TitleHint{Enabled: true, Projects: map[string]string{"pinned": "/work/pinned"}},
+			}
+			var logged []string
+			src := &title.Fake{}
+			src.Push("com.google.antigravity", tt.title)
+			sink := &titleRecorder{}
+			c := newTitleCollector(cfg, src, home, "", "", time.Second, nil, func(format string, args ...any) {
+				logged = append(logged, fmt.Sprintf(format, args...))
+			})
+			c.Tick(context.Background(), sink)
+
+			var repos []string
+			for _, e := range sink.events {
+				repos = append(repos, e.Repo)
+			}
+			if !slices.Equal(repos, tt.want) {
+				t.Errorf("repos = %v, want %v", repos, tt.want)
+			}
+			if len(logged) != 0 {
+				t.Errorf("nothing must be logged, got %q", logged)
+			}
+		})
+	}
+}
+
 func TestNewTitleCollectorRecordsTheProbeStatus(t *testing.T) {
 	cfg := config.Config{TitleHint: config.TitleHint{Enabled: true}}
 	statusPath := filepath.Join(t.TempDir(), "title-status.json")
 	src := &title.Fake{}
 	src.PushError(title.ErrPermission)
-	c := newTitleCollector(cfg, src, "", statusPath, time.Second, nil, nil)
+	c := newTitleCollector(cfg, src, "", "", statusPath, time.Second, nil, nil)
 	if c == nil {
 		t.Fatal("collector expected")
 	}

@@ -3,8 +3,8 @@
 //
 // Titles are processed in memory only. The parser reduces a title to a Hint
 // that has no field able to hold raw title text, and the collector turns a
-// Hint into an event carrying nothing but a ticket ID and a configured
-// repository path. No title ever reaches the store, a log line or an error
+// Hint into an event carrying nothing but the app's bundle ID, a ticket ID
+// and the path of a configured or discovered repository. No title ever reaches the store, a log line or an error
 // message.
 package title
 
@@ -17,8 +17,8 @@ import (
 
 // Hint is everything the parser extracts from a window title. It
 // deliberately has no field for free text: Project is an IDE project name
-// that is only used as a lookup key into the configured project mapping and
-// is never persisted.
+// that is only used as a lookup key for a repository and is never persisted
+// as such.
 type Hint struct {
 	// Ticket is a ticket ID matching the configured pattern, upper-cased.
 	Ticket string
@@ -47,9 +47,11 @@ var appRules = []appRule{
 		exact: []string{
 			"com.microsoft.VSCode", "com.microsoft.VSCodeInsiders", "com.vscodium",
 			"com.visualstudio.code.oss", "com.todesktop.230313mzl4w4u92",
+			"com.google.antigravity",
 		},
 		project: vsCodeProject,
 	},
+	{exact: []string{"com.google.antigravity-ide"}, project: antigravityIDEProject},
 	{exact: []string{"com.apple.dt.Xcode"}, project: xcodeProject},
 	{
 		exact: []string{
@@ -129,18 +131,50 @@ var genericVSCodeTitles = map[string]bool{
 	"welcome": true, "get started": true, "settings": true, "untitled": true,
 }
 
-// vsCodeProject handles "file — project — app", "project — app" and the
-// dirty marker prefix. The project is the second to last segment.
+// vsCodeAppNames are the names VS Code and its forks put at the end of a
+// window title.
+var vsCodeAppNames = map[string]bool{
+	"Visual Studio Code": true, "Visual Studio Code - Insiders": true,
+	"VSCodium": true, "Code - OSS": true, "Cursor": true,
+	"Antigravity": true, "Antigravity IDE": true,
+}
+
+// vsCodeProject handles "file — project — app", "project — app",
+// "file — project" and the dirty marker prefix. The project is the second to
+// last segment, except in a two-part title without an app name, where it is
+// the last one.
 func vsCodeProject(title string) string {
 	segments := strings.Split(title, " — ")
 	if len(segments) < 2 {
 		return ""
 	}
-	project := strings.TrimSpace(segments[len(segments)-2])
-	if len(segments) == 2 {
-		project = strings.TrimSpace(strings.TrimPrefix(project, "● "))
+	index := len(segments) - 2
+	if len(segments) == 2 && !vsCodeAppNames[strings.TrimSpace(segments[1])] {
+		index = 1
 	}
-	project = strings.TrimPrefix(project, "[Extension Development Host] ")
+	segment := strings.TrimSpace(segments[index])
+	if index == 0 {
+		segment = strings.TrimPrefix(segment, "● ")
+	}
+	return vsCodeRootName(segment)
+}
+
+// antigravityIDEProject handles "project — file" and
+// "project — profile — file". Antigravity IDE is a VS Code fork whose default
+// window title starts with the project, so the first segment is the project
+// and no later segment is ever read. A single segment names no project.
+func antigravityIDEProject(title string) string {
+	first, _, found := strings.Cut(title, " — ")
+	if !found {
+		return ""
+	}
+	return vsCodeRootName(strings.TrimPrefix(strings.TrimSpace(first), "● "))
+}
+
+// vsCodeRootName turns the title segment that names the opened folder or
+// workspace into the project name. It returns "" for titles that name none.
+func vsCodeRootName(segment string) string {
+	project := strings.TrimPrefix(strings.TrimSpace(segment), "[Extension Development Host] ")
 	project = strings.TrimSpace(strings.TrimSuffix(project, " (Workspace)"))
 	if genericVSCodeTitles[strings.ToLower(project)] || strings.HasPrefix(strings.ToLower(project), "untitled-") {
 		return ""

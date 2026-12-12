@@ -495,7 +495,7 @@ func buildTitleHint(raw titleHintFile) (TitleHint, error) {
 		if !filepath.IsAbs(repo) {
 			return TitleHint{}, fmt.Errorf("titlehint.projects.%q: repo path must be absolute", name)
 		}
-		hint.Projects[name] = resolvePath(repo)
+		hint.Projects[name] = ResolvePath(repo)
 	}
 	return hint, nil
 }

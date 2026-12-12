@@ -100,13 +100,13 @@ func resolveRuleRepo(i int, repo string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("rules[%d].repo: %w", i, err)
 	}
-	return resolvePath(expanded), nil
+	return ResolvePath(expanded), nil
 }
 
-// resolvePath returns the clean form of an absolute path with symlinks
+// ResolvePath returns the clean form of an absolute path with symlinks
 // resolved, which is how git reports a repository root. A path that cannot be
 // resolved, for example because it does not exist, stays cleaned only.
-func resolvePath(path string) string {
+func ResolvePath(path string) string {
 	cleaned := filepath.Clean(path)
 	resolved, err := filepath.EvalSymlinks(cleaned)
 	if err != nil {

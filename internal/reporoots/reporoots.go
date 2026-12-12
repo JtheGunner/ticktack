@@ -1,6 +1,7 @@
 // Package reporoots finds the Git repositories below configured root folders
-// and maps a repository path to its folder name below a root. It only reads
-// directory entries; it never opens repositories.
+// and maps between a repository path and its folder name below a root. It
+// only reads directory entries and resolves symlinks; it never opens
+// repositories.
 package reporoots
 
 import (
@@ -39,6 +40,27 @@ func Discover(roots []string, home string) []string {
 	}
 	sort.Strings(repos)
 	return repos
+}
+
+// ByName returns the repository among those Discover finds whose folder name
+// is exactly name (case-sensitive), with symlinks resolved, which is how git
+// reports a repository root. It reports false when there is none or when the
+// name stands for more than one repository; the same repository reached
+// through two spellings of a root counts once. It reads the roots on every
+// call, so new and removed repositories are seen at once.
+func ByName(roots []string, home, name string) (string, bool) {
+	match := ""
+	for _, repo := range Discover(roots, home) {
+		if filepath.Base(repo) != name {
+			continue
+		}
+		resolved := config.ResolvePath(repo)
+		if match != "" && resolved != match {
+			return "", false
+		}
+		match = resolved
+	}
+	return match, match != ""
 }
 
 func hasGit(dir string) bool {
