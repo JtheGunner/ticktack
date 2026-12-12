@@ -81,3 +81,57 @@ func TestFolderOf(t *testing.T) {
 		})
 	}
 }
+
+func TestByName(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, second := mkdir(t, base, "first"), mkdir(t, base, "second")
+	app := mkdir(t, first, "app")
+	mkdir(t, app, ".git")
+	mkdir(t, first, "twice", ".git")
+	mkdir(t, second, "twice", ".git")
+	mkdir(t, first, "plain")
+	mkdir(t, first, "plain", "nested", ".git")
+	other := mkdir(t, second, "Other")
+	mkdir(t, other, ".git")
+	linkedRoot := filepath.Join(base, "linked-root")
+	if err := os.Symlink(first, linkedRoot); err != nil {
+		t.Fatal(err)
+	}
+
+	both := []string{first, second}
+	tests := []struct {
+		name    string
+		roots   []string
+		project string
+		want    string
+	}{
+		{"unique folder", both, "app", app},
+		{"found in the second root", both, "Other", other},
+		{"unknown name", both, "missing", ""},
+		{"same folder name in two roots", both, "twice", ""},
+		{"same name is unique with one root", []string{second}, "twice", filepath.Join(second, "twice")},
+		{"match is case-sensitive", both, "other", ""},
+		{"partial name", both, "ap", ""},
+		{"folder without .git", both, "plain", ""},
+		{"grandchild is no candidate", both, "nested", ""},
+		{"root itself is no candidate", both, "first", ""},
+		{"path is no name", both, "first/app", ""},
+		{"empty name", both, "", ""},
+		{"symlinked root is resolved", []string{linkedRoot}, "app", app},
+		{"two spellings of one root are one repo", []string{first, linkedRoot}, "app", app},
+		{"tilde root", []string{"~/first"}, "app", app},
+		{"unreadable root contributes nothing", []string{filepath.Join(base, "gone"), first}, "app", app},
+		{"no roots", nil, "app", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := ByName(tt.roots, base, tt.project)
+			if got != tt.want || ok != (tt.want != "") {
+				t.Errorf("ByName(%q) = (%q, %v), want %q", tt.project, got, ok, tt.want)
+			}
+		})
+	}
+}

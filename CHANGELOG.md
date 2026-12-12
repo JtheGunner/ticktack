@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Window-title hints find the repository of an IDE project by its folder name below `repo_roots`, without an entry in `[titlehint.projects]`. The name must match exactly (case-sensitive); a name that two repositories share finds none, and an explicit entry always wins. It is active as soon as `[titlehint] enabled = true` and `repo_roots` are set, after a restart of the agent. A unique match can reach tier `rule` (repo rule or standard task), so auto mode may book that time.
+- Antigravity (`com.google.antigravity`, `com.google.antigravity-ide`) is recognised as an IDE.
+
+### Fixed
+
+- A two-part window title of VS Code and its forks without the app name (`file — project`) now yields the project instead of the file name.
+
 ## [0.7.0] - 2026-12-12
 
 ### Added

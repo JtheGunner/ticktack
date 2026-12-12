@@ -206,7 +206,7 @@ func TestNewTitleCollectorPointsToTheDeniedPermission(t *testing.T) {
 		Notify:     func() error { calls++; return nil },
 		Logf:       t.Logf,
 	}
-	c := newTitleCollector(cfg, src, "", statusPath, time.Second, notice, nil)
+	c := newTitleCollector(cfg, src, "", "", statusPath, time.Second, notice, nil)
 	if c == nil {
 		t.Fatal("collector expected")
 	}

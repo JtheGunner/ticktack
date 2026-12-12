@@ -60,7 +60,9 @@ ticket_pattern = "[A-Z][A-Z0-9]+-\\d+"
 
 # Folders whose direct subfolders are repositories (a subfolder with .git).
 # Scanned like repo_paths; also used to match a repository folder to the
-# YouTrack project of the same name (see "Standard tasks" in the README).
+# YouTrack project of the same name (see "Standard tasks" in the README) and,
+# with [titlehint] enabled, an IDE project name to the repository folder of the
+# same name (see "IDE projects" in the README).
 # repo_roots = ["~/Projects", "~/StudioProjects"]
 
 # Time zone for day boundaries (default: the system zone).
@@ -113,6 +115,9 @@ ticket_pattern = "[A-Z][A-Z0-9]+-\\d+"
 # true turns the hints on. Titles are read in memory and never stored.
 enabled = false
 
+# With repo_roots set, an IDE project name finds the repository folder of
+# exactly the same name below them; a name that two repositories share finds
+# none. An entry here always wins.
 # Maps an IDE project name to the absolute path of its repository.
 # [titlehint.projects]
 # "my-ide-project" = "/abs/path/to/repo"
