@@ -78,6 +78,9 @@ type SyncOptions struct {
 	DryRun bool
 	// Now returns the current time; it defaults to time.Now.
 	Now func() time.Time
+	// StopOnUnreachable ends the run at the first item that got no answer at
+	// all, instead of trying every further item against a sink that is down.
+	StopOnUnreachable bool
 	// Reconcile lists the days whose booked state must match the items: a
 	// ledger row of such a day whose key is neither among the items nor in
 	// Keep is deleted from the sink and the ledger. Other days are untouched.
@@ -226,7 +229,7 @@ func Sync(ctx context.Context, items []sessionizer.DayItem, s sink.TimeSink, opt
 		res, err := run.syncItem(itemCtx, it)
 		done()
 		report.add(res)
-		if IsStopError(err) {
+		if IsStopError(err) || (opts.StopOnUnreachable && errors.Is(err, sink.ErrUnreachable)) {
 			markNotSent(&report, sorted[i+1:])
 			return report, err
 		}
@@ -564,7 +567,7 @@ func (r *syncRun) syncItem(ctx context.Context, it sessionizer.DayItem) (ItemRes
 	// A per-item failure must not stop the run; stop errors are returned.
 	failItem := func(err error) (ItemResult, error) {
 		res, err := fail(err)
-		if IsStopError(err) {
+		if mayStop(err) {
 			return res, err
 		}
 		return res, nil
@@ -664,10 +667,16 @@ func (r *syncRun) update(ctx context.Context, work sink.WorkItem, row store.Ledg
 	return res, nil
 }
 
-// failed marks res as failed. Only a stop error is returned.
+// mayStop reports whether err can end a run: a stop error always does, an
+// unanswered request only with SyncOptions.StopOnUnreachable.
+func mayStop(err error) bool {
+	return IsStopError(err) || errors.Is(err, sink.ErrUnreachable)
+}
+
+// failed marks res as failed. Only an error that may end the run is returned.
 func failed(res ItemResult, err error) (ItemResult, error) {
 	res.Action, res.Error = ActionFailed, err.Error()
-	if IsStopError(err) {
+	if mayStop(err) {
 		return res, err
 	}
 	return res, nil

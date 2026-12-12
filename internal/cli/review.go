@@ -163,6 +163,8 @@ type reviewRun struct {
 	day    civil.Date
 	// all is set for a run over every open day, which adds the "n" action.
 	all bool
+	// hint is printed below the key bar; an --all run names the day there.
+	hint string
 	// held collects the feedback lines of the running action so they print
 	// below the re-rendered table, next to the prompt.
 	held []string
@@ -270,6 +272,9 @@ func (r *reviewRun) show() {
 	}
 	r.println("")
 	r.showLines(reviewKeyBarLines(r.render))
+	if r.hint != "" {
+		r.say(render.StatusInfo, r.hint)
+	}
 }
 
 // showItems prints the rounded minutes per ticket with their tier breakdown.

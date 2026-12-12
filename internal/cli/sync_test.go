@@ -21,6 +21,8 @@ type recordingSink struct {
 	items map[string]sink.WorkItem
 	// createFails makes Create fail for the issues it maps to an error.
 	createFails map[string]error
+	// existsErr makes every existence lookup fail.
+	existsErr error
 }
 
 func (r *recordingSink) Create(_ context.Context, w sink.WorkItem) (string, error) {
@@ -46,6 +48,10 @@ func (r *recordingSink) Delete(_ context.Context, id string) error {
 }
 
 func (r *recordingSink) WorkItemExists(_ context.Context, _, id string) (bool, error) {
+	if r.existsErr != nil {
+		r.calls = append(r.calls, "exists")
+		return false, r.existsErr
+	}
 	_, ok := r.items[id]
 	return ok, nil
 }

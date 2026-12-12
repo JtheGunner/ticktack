@@ -43,6 +43,7 @@ func runReviewAll(ctx context.Context, deps reviewDeps) error {
 	}
 	in := bufio.NewScanner(deps.In)
 	var errs []error
+	confirmed := 0
 	for i, day := range days {
 		session, err := review.NewSession(ctx, st, cfg, day, deps.Now, opts...)
 		if err != nil {
@@ -52,9 +53,9 @@ func runReviewAll(ctx context.Context, deps reviewDeps) error {
 			continue
 		}
 		_, _ = fmt.Fprintln(deps.Out)
-		say(render.StatusInfo, fmt.Sprintf(msgReviewAllDay, i+1, len(days)))
-		r := &reviewRun{ctx: ctx, s: session, out: deps.Out, render: deps.Render, in: in, loc: loc, day: day, all: true}
+		r := &reviewRun{ctx: ctx, s: session, out: deps.Out, render: deps.Render, in: in, loc: loc, day: day, all: true, hint: fmt.Sprintf(msgReviewAllDay, i+1, len(days))}
 		next, err := r.loop()
+		confirmed += session.Summary().Confirmed
 		if err != nil {
 			return errors.Join(append(errs, err)...)
 		}
@@ -62,11 +63,7 @@ func runReviewAll(ctx context.Context, deps reviewDeps) error {
 			break
 		}
 	}
-	confirmed, err := st.ConfirmedDays(ctx)
-	if err != nil {
-		return errors.Join(append(errs, err)...)
-	}
-	if len(confirmed) > 0 {
+	if confirmed > 0 {
 		say(render.StatusGo, msgReviewAllNextStep)
 	}
 	return errors.Join(errs...)

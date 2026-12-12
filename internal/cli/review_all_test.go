@@ -153,3 +153,37 @@ func TestReviewRejectsAllWithDay(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestReviewAllRepeatsTheDayHintAfterEveryRefresh(t *testing.T) {
+	deps, _, out := reviewAllDeps(t, "y\nq\n")
+	if err := runReviewAll(context.Background(), deps); err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(out(), "Day 1 of 3"); n != 2 {
+		t.Fatalf("hint shown %d times:\n%s", n, out())
+	}
+}
+
+func TestReviewAllNamesNoNextStepWithoutConfirmations(t *testing.T) {
+	deps, _, out := reviewAllDeps(t, "y\nq\n")
+	if err := runReviewAll(context.Background(), deps); err != nil {
+		t.Fatal(err)
+	}
+	before := len(out())
+	deps.In = strings.NewReader("q\n")
+	if err := runReviewAll(context.Background(), deps); err != nil {
+		t.Fatal(err)
+	}
+	if got := out()[before:]; strings.Contains(got, "ticktack sync --all") {
+		t.Fatalf("nothing was confirmed:\n%s", got)
+	}
+}
+
+func TestReviewHelpDescribesAll(t *testing.T) {
+	long := newReviewCommand().Long
+	for _, want := range []string{"--all", `"n"`, `"q"`} {
+		if !strings.Contains(long, want) {
+			t.Errorf("help missing %q:\n%s", want, long)
+		}
+	}
+}

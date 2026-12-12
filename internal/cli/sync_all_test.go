@@ -311,3 +311,65 @@ func TestSyncAllUpdatesBookingWhoseTimeChanged(t *testing.T) {
 		t.Fatalf("calls = %v, want one update", got)
 	}
 }
+
+func TestSyncAllStopsAtTheFirstUnreachableError(t *testing.T) {
+	deps, rec := syncAllDeps(t)
+	reviewDay(t, deps, "2026-01-05", "y")
+	reviewDay(t, deps, "2026-01-06", "y")
+	rec.createFails = map[string]error{"ABC-1": sink.ErrUnreachable}
+
+	out, _, err := execCommand(t, deps, "sync", "--all")
+	if !errors.Is(err, sink.ErrUnreachable) || !strings.Contains(out, "not-sent") {
+		t.Fatalf("run did not stop, err=%v:\n%s", err, out)
+	}
+	if len(rec.items) != 0 || len(mutatingCalls(rec.calls)) != 1 {
+		t.Fatalf("calls = %v", rec.calls)
+	}
+}
+
+func TestSyncAllBooksTheConfirmedCurrentDay(t *testing.T) {
+	deps, rec := syncAllDeps(t)
+	deps.Now = func() time.Time { return time.Date(2026, 1, 7, 20, 0, 0, 0, time.UTC) }
+	reviewDay(t, deps, "2026-01-07", "y")
+
+	if _, _, err := execCommand(t, deps, "sync", "--all"); err != nil {
+		t.Fatal(err)
+	}
+	if _, booked := rec.items["ABC-3/1"]; !booked {
+		t.Fatalf("items = %+v", rec.items)
+	}
+}
+
+func TestSyncAllDryRunReportsStaleDayWithoutDeletion(t *testing.T) {
+	deps, rec := syncAllDeps(t)
+	reviewDay(t, deps, "2026-01-05", "y")
+	if _, _, err := execCommand(t, deps, "sync", "--all"); err != nil {
+		t.Fatal(err)
+	}
+	reviewDay(t, deps, "2026-01-05", "t 1 DEF-9", "y")
+	rec.calls = nil
+
+	out, _, err := execCommand(t, deps, "sync", "--all", "--dry-run")
+	if err == nil || !strings.Contains(out, "ticktack sync --day 2026-01-05") || strings.Contains(out, "would-delete") {
+		t.Fatalf("err=%v:\n%s", err, out)
+	}
+	if got := mutatingCalls(rec.calls); len(got) != 0 {
+		t.Fatalf("dry run changed something: %v", got)
+	}
+}
+
+// A repeated run only looks booked items up, so that lookup stops it too.
+func TestSyncAllStopsWhenALookupOfABookedItemGetsNoAnswer(t *testing.T) {
+	deps, rec := syncAllDeps(t)
+	reviewDay(t, deps, "2026-01-05", "y")
+	reviewDay(t, deps, "2026-01-06", "y")
+	if _, _, err := execCommand(t, deps, "sync", "--all"); err != nil {
+		t.Fatal(err)
+	}
+	rec.calls, rec.existsErr = nil, sink.ErrUnreachable
+
+	out, _, err := execCommand(t, deps, "sync", "--all")
+	if !errors.Is(err, sink.ErrUnreachable) || !strings.Contains(out, "not-sent") || len(rec.calls) != 1 {
+		t.Fatalf("run did not stop, calls=%v err=%v:\n%s", rec.calls, err, out)
+	}
+}

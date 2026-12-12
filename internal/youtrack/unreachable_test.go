@@ -1,0 +1,30 @@
+package youtrack
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/JtheGunner/ticktack/internal/sink"
+)
+
+func TestNoResponseIsUnreachable(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	client, err := New(srv.URL, "test-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, _, err = client.FindByMarker(context.Background(), "ABC-1", "[ticktack:x]")
+	if err == nil || errors.Is(err, sink.ErrUnreachable) {
+		t.Fatalf("an answered request is reachable, err = %v", err)
+	}
+
+	srv.Close()
+	_, _, err = client.FindByMarker(context.Background(), "ABC-1", "[ticktack:x]")
+	if !errors.Is(err, sink.ErrUnreachable) {
+		t.Fatalf("err = %v", err)
+	}
+}

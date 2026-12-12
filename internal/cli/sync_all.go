@@ -82,8 +82,9 @@ func runSyncAll(ctx context.Context, out io.Writer, deps syncDeps, dryRun bool) 
 	}
 	report, err := ledger.Sync(ctx, items, target, ledger.SyncOptions{
 		Repo: st, DryRun: dryRun, Now: deps.Now,
-		Failed:    provisioned.Failed,
-		Describer: deps.describer(cfg),
+		Failed:            provisioned.Failed,
+		Describer:         deps.describer(cfg),
+		StopOnUnreachable: true,
 	})
 	if len(report.Items) > 0 {
 		printReport(out, deps.Render, withoutUnchanged(report), dryRun)
