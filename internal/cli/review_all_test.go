@@ -248,3 +248,22 @@ func TestReviewAllReportsAnUnreadableDayAndShowsTheOthers(t *testing.T) {
 		}
 	}
 }
+
+// A correction without a confirmation leaves the booked minutes equal to the
+// day's total while the booking is on the wrong ticket.
+func TestReviewAllOffersBookedDayTheUserCorrected(t *testing.T) {
+	deps, st, out := reviewAllDeps(t, "t 1 DEF-9\nq\n")
+	bookWithoutConfirmation(t, st, "2026-01-05", "ABC-1", 60, deps.Now())
+	if err := runReview(context.Background(), deps, "2026-01-05"); err != nil {
+		t.Fatal(err)
+	}
+	before := len(out())
+	deps.In = strings.NewReader("q\n")
+
+	if err := runReviewAll(context.Background(), deps); err != nil {
+		t.Fatal(err)
+	}
+	if got := out()[before:]; !strings.Contains(got, "Review for 2026-01-05") {
+		t.Fatalf("corrected day left out:\n%s", got)
+	}
+}

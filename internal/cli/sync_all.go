@@ -56,7 +56,13 @@ func runSyncAll(ctx context.Context, out io.Writer, deps syncDeps, dryRun bool) 
 		}
 		dayItems, err := confirmedItemsToAdd(ctx, st, cfg, name)
 		if err != nil {
-			_, _ = fmt.Fprintln(out, deps.Render.Gutter(render.StatusFail, SanitizeForTerminal(err.Error())))
+			status := render.StatusFail
+			// A dry run only announces what a real run would leave out.
+			var stale staleDayError
+			if dryRun && errors.As(err, &stale) {
+				status = render.StatusWarn
+			}
+			_, _ = fmt.Fprintln(out, deps.Render.Gutter(status, SanitizeForTerminal(err.Error())))
 			blocked = append(blocked, err)
 			continue
 		}
@@ -119,6 +125,11 @@ func printWaitingDays(out io.Writer, r render.Renderer, items []sessionizer.DayI
 	}
 }
 
+// staleDayError is a day left out because booking it would need a deletion.
+type staleDayError struct{ day civil.Date }
+
+func (e staleDayError) Error() string { return fmt.Sprintf(msgSyncAllStaleDay, e.day, e.day) }
+
 // confirmedItemsToAdd returns the confirmed items of the day that can be sent
 // without deleting anything. An archived day has no items.
 func confirmedItemsToAdd(ctx context.Context, st *store.Store, cfg config.Config, name string) ([]sessionizer.DayItem, error) {
@@ -150,7 +161,7 @@ func confirmedItemsToAdd(ctx context.Context, st *store.Store, cfg config.Config
 		return nil, fmt.Errorf("%s: %w", day, err)
 	}
 	if stale {
-		return nil, fmt.Errorf(msgSyncAllStaleDay, day, day)
+		return nil, staleDayError{day}
 	}
 	return items, nil
 }

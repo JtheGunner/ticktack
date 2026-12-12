@@ -113,7 +113,9 @@ func isOpenDay(ctx context.Context, st reviewStore, cfg config.Config, day civil
 }
 
 // fullyBookedByAuto reports whether the day was booked without any
-// confirmation, which only the auto mode does, and no time of it is left.
+// confirmation, which only the auto mode does, no time of it is left and the
+// user did not correct it since: a correction can move booked time to another
+// ticket without changing the total.
 func fullyBookedByAuto(ctx context.Context, st reviewStore, cfg config.Config, day civil.Date) (bool, error) {
 	confirmations, err := st.Confirmations(ctx, day.String())
 	if err != nil || len(confirmations) > 0 {
@@ -122,6 +124,15 @@ func fullyBookedByAuto(ctx context.Context, st reviewStore, cfg config.Config, d
 	rows, err := st.LedgerRowsForDate(ctx, day.String())
 	if err != nil || len(rows) == 0 {
 		return false, err
+	}
+	records, err := st.ReviewRecords(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, r := range records {
+		if r.Day == day.String() && r.Corrections > 0 {
+			return false, nil
+		}
 	}
 	d, err := review.LoadDay(ctx, st, cfg, day)
 	if err != nil {

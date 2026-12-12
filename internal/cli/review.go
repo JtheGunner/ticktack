@@ -27,6 +27,7 @@ type reviewStore interface {
 	ReplaceProjects(ctx context.Context, projects []store.Project, fetchedAt time.Time) error
 	EarliestEventAt(ctx context.Context) (time.Time, bool, error)
 	LedgerRowsForDate(ctx context.Context, date string) ([]store.LedgerRow, error)
+	ReviewRecords(ctx context.Context) ([]store.ReviewRecord, error)
 	Close() error
 }
 

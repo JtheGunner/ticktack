@@ -350,6 +350,9 @@ func TestSyncAllDryRunReportsStaleDayWithoutDeletion(t *testing.T) {
 	rec.calls = nil
 
 	out, _, err := execCommand(t, deps, "sync", "--all", "--dry-run")
+	if !strings.Contains(out, "!  2026-01-05: not booked") {
+		t.Errorf("a dry run shows a stale day as a warning:\n%s", out)
+	}
 	if err == nil || !strings.Contains(out, "ticktack sync --day 2026-01-05") || strings.Contains(out, "would-delete") {
 		t.Fatalf("err=%v:\n%s", err, out)
 	}
