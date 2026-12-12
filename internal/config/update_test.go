@@ -109,10 +109,11 @@ func TestPlanUpdate(t *testing.T) {
 		{
 			name:      "missing keys in an existing active table",
 			current:   activeAuto,
-			wantAdded: []string{"auto.mode", "auto.trusted_days", "auto.autopilot_lookback_days"},
+			wantAdded: []string{"auto.mode", "auto.trusted_days", "auto.autopilot_lookback_days", "auto.autopilot_max_day"},
 			check: func(t *testing.T, plan UpdatePlan) {
 				want := activeAuto + "\n" + optionBlock(t, "auto.mode") + "\n" +
-					optionBlock(t, "auto.trusted_days") + "\n" + optionBlock(t, "auto.autopilot_lookback_days")
+					optionBlock(t, "auto.trusted_days") + "\n" + optionBlock(t, "auto.autopilot_lookback_days") + "\n" +
+					optionBlock(t, "auto.autopilot_max_day")
 				if plan.Result != want {
 					t.Errorf("result =\n%s\nwant\n%s", plan.Result, want)
 				}
@@ -174,7 +175,7 @@ func TestPlanUpdate(t *testing.T) {
 			wantRemoved: []RemovedOption{{ID: "old_option", Line: 4, Value: `"gone"`}},
 			check: func(t *testing.T, plan UpdatePlan) {
 				want := "trusted_days = 5\n\n" + optionBlock(t, "auto.mode") + "\n" +
-					optionBlock(t, "auto.autopilot_lookback_days") + "\n[scan]\ninterval = \"20m\"\n"
+					optionBlock(t, "auto.autopilot_lookback_days") + "\n" + optionBlock(t, "auto.autopilot_max_day") + "\n[scan]\ninterval = \"20m\"\n"
 				if !strings.Contains(plan.Result, want) {
 					t.Errorf("auto keys not directly below [auto]:\n%s", plan.Result)
 				}
@@ -182,7 +183,7 @@ func TestPlanUpdate(t *testing.T) {
 		},
 		{
 			name:    "indented commented key counts as present",
-			current: activeAuto + "  # mode = \"gated\"\n  # trusted_days = 10\n  #autopilot_lookback_days = 7\n",
+			current: activeAuto + "  # mode = \"gated\"\n  # trusted_days = 10\n  #autopilot_lookback_days = 7\n  # autopilot_max_day = \"12h\"\n",
 		},
 		{
 			name:      "missing table entirely",

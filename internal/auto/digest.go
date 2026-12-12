@@ -2,6 +2,7 @@ package auto
 
 import (
 	"strings"
+	"time"
 
 	"cloud.google.com/go/civil"
 
@@ -40,6 +41,9 @@ type Digest struct {
 	CapExceeded   bool
 	TotalMinutes  int
 	CapMinutes    int
+	// MaxDay is the autopilot's own limit when the day total is above it, else
+	// zero.
+	MaxDay time.Duration
 }
 
 // Changed reports whether the run created, updated, recovered, repaired or
@@ -57,6 +61,7 @@ func BuildDigest(day civil.Date, sel Selection, report ledger.Report, dryRun boo
 		Repaired: report.Repaired, Deleted: report.Deleted,
 		Skipped: report.Skipped + len(sel.Skipped), Failed: report.Failed, NotSent: report.NotSent,
 		CapExceeded: sel.CapExceeded, TotalMinutes: sel.TotalMinutes, CapMinutes: sel.CapMinutes,
+		MaxDay: sel.MaxDay,
 	}
 	booked := map[string]Entry{}
 	for _, e := range sel.Book {

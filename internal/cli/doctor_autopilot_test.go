@@ -26,6 +26,7 @@ func TestCheckAutopilotStatesTheMode(t *testing.T) {
 		{"active with a custom lookback", "[auto]\nenabled = true\nmode = \"autopilot\"\nautopilot_lookback_days = 3\n", statusInfo, []string{"active", "3 days"}},
 		{"active without a standard task skips uncertain time", "[auto]\nenabled = true\nmode = \"autopilot\"\n", statusInfo, []string{"uncertain and unassigned time is skipped", "no [default_issue]"}},
 		{"active with a standard task books uncertain time", "[auto]\nenabled = true\nmode = \"autopilot\"\n[default_issue]\nproject = \"GEN\"\nsummary = \"Admin\"\n", statusInfo, []string{"uncertain time is booked on the standard task"}},
+		{"active with its own day limit", "[auto]\nenabled = true\nmode = \"autopilot\"\nautopilot_max_day = \"12h0m0s\"\n", statusInfo, []string{"active", "days above 12h are left for review (autopilot_max_day)"}},
 		{"broken config is skipped", "[auto]\nmode = \"robot\"\n", statusSkip, []string{"config cannot be read"}},
 	}
 	for _, tt := range tests {
@@ -198,5 +199,26 @@ func TestCheckAutopilotNeverCallsAnUnreadableDigestHealthy(t *testing.T) {
 	res := checkAutopilot(context.Background(), env.deps.Doctor)
 	if res.Status == statusFail || !strings.Contains(res.Detail, "no readable totals") {
 		t.Fatalf("result = %+v", res)
+	}
+}
+
+func TestCheckAutopilotNamesTheDayLimitOnlyWhenItApplies(t *testing.T) {
+	tests := []struct {
+		name   string
+		config string
+	}{
+		{"autopilot without the setting", "[auto]\nenabled = true\nmode = \"autopilot\"\n"},
+		{"gated with the setting", "[auto]\nenabled = true\nautopilot_max_day = \"12h\"\n"},
+		{"disabled with the setting", "[auto]\nautopilot_max_day = \"12h\"\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := newTestEnv(t, "", "")
+			writeRepoPathsConfig(t, tt.config)
+			res := checkAutopilot(context.Background(), env.deps.Doctor)
+			if strings.Contains(res.Detail, "autopilot_max_day") {
+				t.Errorf("detail names the limit: %q", res.Detail)
+			}
+		})
 	}
 }

@@ -106,5 +106,8 @@ func DefaultTOML(youTrackURL string) string {
 	fmt.Fprintf(&b, "# trusted_days = %d\n", DefaultAutoTrustedDays)
 	b.WriteString("# Whole number from 1 to 31 (default 7). Autopilot only: how many completed days back the agent looks.\n")
 	fmt.Fprintf(&b, "# autopilot_lookback_days = %d\n", DefaultAutopilotLookbackDays)
+	b.WriteString("# Autopilot only, off unless set: the autopilot books no day longer than this; it is left for\n")
+	b.WriteString("# `ticktack review` and `ticktack sync`. A duration above 0. Independent of daily_cap.\n")
+	b.WriteString("# autopilot_max_day = \"12h0m0s\"\n")
 	return b.String()
 }

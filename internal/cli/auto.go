@@ -104,9 +104,10 @@ func runAuto(ctx context.Context, out io.Writer, deps syncDeps, dayFlag string, 
 			return err
 		}
 		// Booking a day by hand lifts the hold an undo put on it. A dry run
-		// changes nothing, so it keeps the hold.
+		// changes nothing and a day above autopilot_max_day is not booked, so
+		// both keep the hold.
 		if !dryRun {
-			if err := st.ReleaseHold(ctx, day.String()); err != nil {
+			if err := releaseHoldUnlessAboveMaxDay(ctx, st, cfg, day); err != nil {
 				return err
 			}
 		}
@@ -137,6 +138,19 @@ func runAuto(ctx context.Context, out io.Writer, deps syncDeps, dayFlag string, 
 	return err
 }
 
+// releaseHoldUnlessAboveMaxDay lifts the hold of an explicitly booked day,
+// unless the autopilot's own limit keeps the day from being booked.
+func releaseHoldUnlessAboveMaxDay(ctx context.Context, st *store.Store, cfg config.Config, day civil.Date) error {
+	d, err := review.LoadDay(ctx, st, cfg, day)
+	if err != nil {
+		return err
+	}
+	if _, above := auto.SelectAboveMaxDay(d.Items, auto.LowestTiers(d.Blocks), d.CapMinutes, cfg.Auto.AutopilotMaxDay); above {
+		return nil
+	}
+	return st.ReleaseHold(ctx, day.String())
+}
+
 // bookAutoDay books the safe items of one day: the part of an auto run that
 // is the same in the gated mode and the autopilot. The caller has decided that
 // auto mode may book this day. With quiet set (the autopilot) a day without
@@ -147,6 +161,9 @@ func runAuto(ctx context.Context, out io.Writer, deps syncDeps, dayFlag string, 
 // With neutral set (the autopilot) and a [default_issue] configured, time that
 // is not explicit or rule moves to the standard task instead of being skipped,
 // so the whole presence time of the day is booked.
+//
+// In autopilot mode a day above autopilot_max_day is left as it is: nothing is
+// booked, changed or deleted, and also a quiet run stores a digest for it.
 func bookAutoDay(ctx context.Context, out io.Writer, deps syncDeps, cfg config.Config, cfgPath string, st *store.Store, day civil.Date, dryRun, quiet, neutral bool) (bool, error) {
 	d, err := review.LoadDay(ctx, st, cfg, day)
 	if err != nil {
@@ -156,7 +173,13 @@ func bookAutoDay(ctx context.Context, out io.Writer, deps syncDeps, cfg config.C
 	// reconcileItems are the items the day still derives for the booking: the
 	// day's own, or with the neutral move the items the selection books.
 	reconcileItems := d.Items
-	if neutral && cfg.DefaultIssue != nil {
+	var maxDay time.Duration
+	if cfg.Auto.Autopilot() {
+		maxDay = cfg.Auto.AutopilotMaxDay
+	}
+	if above, ok := auto.SelectAboveMaxDay(d.Items, auto.LowestTiers(d.Blocks), d.CapMinutes, maxDay); ok {
+		sel = above
+	} else if neutral && cfg.DefaultIssue != nil {
 		// Once the standard task is known the resolver books the day's own
 		// standard-task time on its real key, so the moved time joins that key.
 		tasks, err := st.DefaultTasks(ctx)
@@ -173,10 +196,12 @@ func bookAutoDay(ctx context.Context, out io.Writer, deps syncDeps, cfg config.C
 		sel = auto.Select(d.Items, auto.LowestTiers(d.Blocks), d.CapMinutes)
 	}
 
-	// A capped day needs a human, so nothing of it is changed, deletions included.
+	// A day above a limit needs a human, so nothing of it is changed, deletions
+	// included.
+	aboveMaxDay := sel.MaxDay > 0
 	var keep []string
 	stale := false
-	if !sel.CapExceeded {
+	if !sel.CapExceeded && !aboveMaxDay {
 		keep, stale, err = reconciliation(ctx, st, reconcileItems, day)
 		if err != nil {
 			return false, err
@@ -228,7 +253,7 @@ func bookAutoDay(ctx context.Context, out io.Writer, deps syncDeps, cfg config.C
 	}
 	digest := auto.BuildDigest(day, sel, report, dryRun)
 	text := renderDigest(digest, storedDigestRenderer())
-	hasNews := digest.Changed() || digest.Failed > 0 || digest.NotSent > 0
+	hasNews := digest.Changed() || digest.Failed > 0 || digest.NotSent > 0 || aboveMaxDay
 	if quiet && syncErr == nil {
 		// The ledger reports a failed item in its report only; the autopilot has
 		// nobody reading the report, so the failure must surface as an error.
@@ -241,9 +266,10 @@ func bookAutoDay(ctx context.Context, out io.Writer, deps syncDeps, cfg config.C
 		defer cancel()
 		repeated := false
 		if quiet && !digest.Changed() {
-			// A failure that repeats every 30 minutes is stored once: the same
-			// content as the latest digest of the day adds nothing, and would
-			// make the digest age look fresh.
+			// News that repeats every 30 minutes (a failure, a day above
+			// autopilot_max_day) is stored once: the same content as the latest
+			// digest of the day adds nothing, and would make the digest age
+			// look fresh.
 			last, found, err := st.LastDigestForDay(digestCtx, day.String())
 			if err != nil {
 				return false, err

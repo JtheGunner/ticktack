@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/JtheGunner/ticktack/internal/auto"
 	"github.com/JtheGunner/ticktack/internal/render"
@@ -47,7 +48,10 @@ every completed day (before today) of the last "autopilot_lookback_days" days
 (default 7), oldest first. Today is never booked. A day you confirmed or
 corrected in "ticktack review" is yours and is left alone. Run by hand in
 autopilot mode, this command does one such pass; with --day it books that one
-completed day. "ticktack undo" reverts the last run and holds its completed
+completed day. With "autopilot_max_day" set (off by default), no autopilot run
+books a day whose total is above it: nothing of that day is booked, changed or
+deleted, and you book it with "ticktack review" and "ticktack sync".
+"ticktack undo" reverts the last run and holds its completed
 days: the autopilot skips a held day until you book it again with
 "ticktack auto --day YYYY-MM-DD", which lifts the hold, or confirm it in review.`
 
@@ -104,6 +108,12 @@ func msgDigestCap(d auto.Digest) string {
 		formatMinutes(d.TotalMinutes), formatMinutes(d.CapMinutes))
 }
 
+func msgDigestMaxDay(d auto.Digest) string {
+	return fmt.Sprintf("Day total %s exceeds autopilot_max_day of %s: nothing was booked, changed or deleted. "+
+		"Confirm the day with `ticktack review --day %s`, then book it with `ticktack sync --day %s`.",
+		formatMinutes(d.TotalMinutes), formatMinutes(int(d.MaxDay/time.Minute)), d.Day, d.Day)
+}
+
 // msgDigestTotalsFormat is the whole totals line of the digest. `ticktack
 // doctor` builds its parser from the same string, so the two cannot drift
 // apart. The verbs, in order: created, updated, recovered, repaired, deleted,
@@ -124,6 +134,9 @@ func renderDigest(d auto.Digest, r render.Renderer) string {
 		lines = append(lines, "")
 		lines = append(lines, digestTable(r, d.Entries)...)
 		lines = append(lines, "")
+	}
+	if d.MaxDay > 0 {
+		lines = append(lines, r.Gutter(render.StatusWarn, msgDigestMaxDay(d)))
 	}
 	if d.CapExceeded {
 		lines = append(lines, r.Gutter(render.StatusWarn, msgDigestCap(d)))
