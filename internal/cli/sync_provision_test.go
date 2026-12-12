@@ -226,7 +226,7 @@ func TestProvisionOutputNeverEchoesControlCharactersOfProjectKeys(t *testing.T) 
 
 	for name, in := range map[string]io.Reader{"declined": strings.NewReader("n\n"), "approved": strings.NewReader("y\n")} {
 		out := &bytes.Buffer{}
-		if _, _, err := provisionStandardTasks(context.Background(), out, in, render.Renderer{}, cfg, st, prov, items, false); err != nil {
+		if _, _, err := provisionStandardTasks(context.Background(), out, in, render.Renderer{}, cfg, st, prov, items, false, false); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 		if strings.ContainsAny(out.String(), "\x1b\x07") {
@@ -235,7 +235,7 @@ func TestProvisionOutputNeverEchoesControlCharactersOfProjectKeys(t *testing.T) 
 	}
 
 	out := &bytes.Buffer{}
-	if _, _, err := provisionStandardTasks(context.Background(), out, nil, render.Renderer{}, cfg, st, prov, items, true); err != nil {
+	if _, _, err := provisionStandardTasks(context.Background(), out, nil, render.Renderer{}, cfg, st, prov, items, true, false); err != nil {
 		t.Fatal(err)
 	}
 	if strings.ContainsAny(out.String(), "\x1b\x07") {

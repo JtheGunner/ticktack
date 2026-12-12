@@ -67,5 +67,6 @@ the command exits with an error.` + msgBookingLockHelpDryRun
 	msgSyncAllNothingConfirmed = "Nothing is confirmed yet, so nothing was booked. Run `ticktack review --all` first."
 	msgSyncAllStaleDay         = "%s: not booked, because a booked work item would have to be removed: run `ticktack sync --day %s`"
 	msgSyncAllDaysNotBooked    = "%d day(s) were not booked, see above"
+	msgSyncAllDayWouldBook     = "%s: %s for %s would be booked once its standard task exists."
 	msgSyncAllItemsFailed      = "%d item(s) failed and %d were not sent, see above"
 )

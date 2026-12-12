@@ -373,3 +373,24 @@ func TestSyncAllStopsWhenALookupOfABookedItemGetsNoAnswer(t *testing.T) {
 		t.Fatalf("run did not stop, calls=%v err=%v:\n%s", rec.calls, err, out)
 	}
 }
+
+func TestSyncAllStopsWhenTheStandardTaskLookupGetsNoAnswer(t *testing.T) {
+	deps, prov := standardTaskDeps(t)
+	reviewDay(t, deps, "2026-01-05", "y")
+	prov.findErrs = map[string]error{"GEN": sink.ErrUnreachable}
+
+	out, _, err := execCommand(t, deps, "sync", "--all")
+	if !errors.Is(err, sink.ErrUnreachable) || !strings.Contains(out, "not-sent") || len(mutatingCalls(prov.calls)) != 0 {
+		t.Fatalf("run did not stop, calls=%v err=%v:\n%s", prov.calls, err, out)
+	}
+}
+
+func TestSyncAllDryRunNamesTheDayThatWaitsForAStandardTask(t *testing.T) {
+	deps, _ := standardTaskDeps(t)
+	reviewDay(t, deps, "2026-01-05", "y")
+
+	out, _, err := execCommand(t, deps, "sync", "--all", "--dry-run")
+	if err != nil || !strings.Contains(out, "2026-01-05: 1h for GEN would be booked") {
+		t.Fatalf("err=%v:\n%s", err, out)
+	}
+}

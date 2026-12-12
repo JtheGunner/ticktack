@@ -472,7 +472,11 @@ type noAnswerError struct{ cause error }
 
 func (e noAnswerError) Error() string { return e.cause.Error() }
 
-func (e noAnswerError) Unwrap() []error { return []error{e.cause, sink.ErrUnreachable} }
+// Unwrap returns the cause alone: a second wrapped error would make this one
+// look like a joined list of separate failures.
+func (e noAnswerError) Unwrap() error { return e.cause }
+
+func (e noAnswerError) Is(target error) bool { return target == sink.ErrUnreachable }
 
 // once sends a single request. status is 0 if no response was received.
 func (c *Client) once(ctx context.Context, method, target string, payload []byte, out any) (status int, retryAfter time.Duration, err error) {
@@ -492,6 +496,9 @@ func (c *Client) once(ctx context.Context, method, target string, payload []byte
 	resp, err := c.http.Do(req)
 	if err != nil {
 		// Context errors stay matchable; the url.Error text holds no credentials.
+		if ctx.Err() != nil {
+			return 0, 0, err
+		}
 		return 0, 0, noAnswerError{err}
 	}
 	defer func() { _ = resp.Body.Close() }()

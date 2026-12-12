@@ -5,14 +5,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 
 	"cloud.google.com/go/civil"
 
 	"github.com/JtheGunner/ticktack/internal/config"
 	"github.com/JtheGunner/ticktack/internal/ledger"
 	"github.com/JtheGunner/ticktack/internal/render"
+	"github.com/JtheGunner/ticktack/internal/resolver"
 	"github.com/JtheGunner/ticktack/internal/review"
 	"github.com/JtheGunner/ticktack/internal/sessionizer"
+	"github.com/JtheGunner/ticktack/internal/sink"
 	"github.com/JtheGunner/ticktack/internal/store"
 )
 
@@ -72,13 +75,16 @@ func runSyncAll(ctx context.Context, out io.Writer, deps syncDeps, dryRun bool) 
 		return err
 	}
 	confirmed := items
-	items, provisioned, err := provisionStandardTasks(ctx, out, deps.In, deps.Render, cfg, st, target, items, dryRun)
-	if endsRun(ctx, err) {
+	items, provisioned, err := provisionStandardTasks(ctx, out, deps.In, deps.Render, cfg, st, target, items, dryRun, true)
+	if endsRun(ctx, err) || errors.Is(err, sink.ErrUnreachable) {
 		printReport(out, deps.Render, ledger.NotSentReport(confirmed), dryRun)
 		return err
 	}
 	if err != nil {
 		return err
+	}
+	if dryRun {
+		printWaitingDays(out, deps.Render, confirmed, provisioned.WouldCreate)
 	}
 	report, err := ledger.Sync(ctx, items, target, ledger.SyncOptions{
 		Repo: st, DryRun: dryRun, Now: deps.Now,
@@ -99,6 +105,18 @@ func runSyncAll(ctx context.Context, out io.Writer, deps syncDeps, dryRun bool) 
 		return fmt.Errorf(msgSyncAllDaysNotBooked, len(blocked))
 	}
 	return nil
+}
+
+// printWaitingDays names per day the time a dry run leaves out because the
+// standard task does not exist yet; the provision report only has the sums.
+func printWaitingDays(out io.Writer, r render.Renderer, items []sessionizer.DayItem, missing []string) {
+	for _, it := range items {
+		project, ok := resolver.ParseDefaultRef(it.Ticket)
+		if ok && slices.Contains(missing, project) {
+			text := fmt.Sprintf(msgSyncAllDayWouldBook, it.Date, formatMinutes(it.Minutes), SanitizeForTerminal(project))
+			_, _ = fmt.Fprintln(out, r.Gutter(render.StatusInfo, text))
+		}
+	}
 }
 
 // confirmedItemsToAdd returns the confirmed items of the day that can be sent

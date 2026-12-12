@@ -28,3 +28,15 @@ func TestNoResponseIsUnreachable(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// A request the caller cancelled is an interruption, not an unreachable server.
+func TestCancelledRequestIsNotUnreachable(t *testing.T) {
+	client := newTestClient(t, http.NotFoundHandler())
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, _, err := client.FindByMarker(ctx, "ABC-1", "[ticktack:x]")
+	if !errors.Is(err, context.Canceled) || errors.Is(err, sink.ErrUnreachable) {
+		t.Fatalf("err = %v", err)
+	}
+}
