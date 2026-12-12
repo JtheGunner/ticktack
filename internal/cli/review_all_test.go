@@ -267,3 +267,23 @@ func TestReviewAllOffersBookedDayTheUserCorrected(t *testing.T) {
 		t.Fatalf("corrected day left out:\n%s", got)
 	}
 }
+
+// The review log does not count corrections of unassigned time, which the
+// autopilot books on the standard task.
+func TestReviewAllOffersBookedDayWhoseUnassignedTimeWasCorrected(t *testing.T) {
+	deps, st, out := repoOnlyDeps(t, "t 1 DEF-9\nq\n")
+	deps.Now = func() time.Time { return time.Date(2026, 1, 10, 20, 0, 0, 0, time.UTC) }
+	bookWithoutConfirmation(t, st, "2026-01-05", "STD-1", 60, deps.Now())
+	if err := runReview(context.Background(), deps, "2026-01-05"); err != nil {
+		t.Fatal(err)
+	}
+	before := out.Len()
+	deps.In = strings.NewReader("q\n")
+
+	if err := runReviewAll(context.Background(), deps); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String()[before:]; !strings.Contains(got, "Review for 2026-01-05") {
+		t.Fatalf("corrected day left out:\n%s", got)
+	}
+}

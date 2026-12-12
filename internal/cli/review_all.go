@@ -125,17 +125,12 @@ func fullyBookedByAuto(ctx context.Context, st reviewStore, cfg config.Config, d
 	if err != nil || len(rows) == 0 {
 		return false, err
 	}
-	records, err := st.ReviewRecords(ctx)
+	d, err := review.LoadDay(ctx, st, cfg, day)
 	if err != nil {
 		return false, err
 	}
-	for _, r := range records {
-		if r.Day == day.String() && r.Corrections > 0 {
-			return false, nil
-		}
-	}
-	d, err := review.LoadDay(ctx, st, cfg, day)
-	if err != nil {
+	corrections, err := st.Overrides(ctx, d.Start, d.End)
+	if err != nil || len(corrections) > 0 {
 		return false, err
 	}
 	booked := 0
