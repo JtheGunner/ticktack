@@ -7,8 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-12
+
 ### Added
 
+- `ticktack review --all` walks every past day that is still open, oldest first: `n` moves to the next day, `q` ends the run. Today, archived days and days the auto mode booked completely, without a correction of yours, are left out.
+- `ticktack sync --all` books every day with confirmed items in one run. It creates and updates but never deletes: a day that would need a deletion is left out as a whole and named, so you can book it with `ticktack sync --day`. It stops when YouTrack does not answer. `--all` cannot be combined with `--day`.
 - A logo, as SVG files in `assets/logo/` with variants for light and dark backgrounds, one colour and small sizes. The README shows it, and `social-preview.png` is the link preview image.
 
 ## [0.6.0] - 2026-12-05
@@ -218,7 +222,8 @@ First public release.
 - The git scan (`ticktack scan` and the agent scan) now honours the configured `ticket_pattern` instead of always using the default.
 - The ActivityWatch URL check rejects IPv4-mapped IPv6 (`[::ffff:127.0.0.1]`) and zoned loopback addresses; numerically encoded and `localhost`-lookalike hosts stay rejected.
 
-[Unreleased]: https://github.com/JtheGunner/ticktack/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/JtheGunner/ticktack/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/JtheGunner/ticktack/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/JtheGunner/ticktack/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/JtheGunner/ticktack/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/JtheGunner/ticktack/compare/v0.3.5...v0.4.0
