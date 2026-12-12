@@ -16,7 +16,7 @@ const (
 )
 
 // reviewKeys are the actions the review prompt accepts, plus the help.
-var reviewKeys = []string{"c", "t", "u", "r", "d", "b", "s", "z", "a", "y", "q", "?"}
+var reviewKeys = []string{"c", "t", "u", "r", "m", "x", "d", "b", "s", "z", "a", "y", "q", "?"}
 
 func helpRenderer(width int, colour bool) render.Renderer {
 	r := render.Plain()
@@ -228,12 +228,12 @@ func TestReviewQuestionMarkAndHelpShowTheHelp(t *testing.T) {
 }
 
 func TestReviewUnknownCommandShowsKeyBarOnly(t *testing.T) {
-	deps, _, out := reviewTestDeps(t, "x\nq\n")
+	deps, _, out := reviewTestDeps(t, "k\nq\n")
 	if err := runReview(context.Background(), deps, "2026-01-05"); err != nil {
 		t.Fatal(err)
 	}
 	got := out.String()
-	if !strings.Contains(got, `Unknown command "x".`) {
+	if !strings.Contains(got, `Unknown command "k".`) {
 		t.Errorf("no unknown-command message:\n%s", got)
 	}
 	if n := strings.Count(got, "? help"); n != 2 {

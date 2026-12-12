@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `ticktack review` suggests a rule for a repository whose time on at least 3 confirmed days within the last 30 days was always on the same ticket. `m <n>` creates the learned rule, `x <n>` rejects the suggestion for good. Nothing changes without your answer. `ticktack purge` also deletes the rejections.
+
 ## [0.7.0] - 2026-12-12
 
 ### Added

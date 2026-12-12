@@ -37,6 +37,9 @@ const (
 	msgReviewIdleReason             = "no activity: assign a ticket (t), break (b) or discard (d)"
 	msgReviewBreakReason            = "marked as break, never booked"
 	msgReviewSplitCancelled         = "Split cancelled: no answer to the ticket question, nothing was changed."
+	msgReviewRuleSuggestions        = "Rule suggestions (m <n> creates the rule, x <n> rejects it):"
+	msgReviewRuleSuggestionsFailed  = "Could not look for rule suggestions: %s"
+	msgReviewRuleRejected           = "Rejected: %s -> %s will not be suggested again."
 	msgReviewNothingToUndo          = "Nothing to undo: this session has not changed anything (or everything is undone already)."
 	msgColLength                    = "Length"
 	msgColState                     = "State"
@@ -80,6 +83,8 @@ var reviewHelpGroups = []reviewCommandGroup{
 		{Key: "t", Args: "<block> <ticket>", Verb: "assign", Description: "Assign or fill idle time", Example: "t 3 ABC-12"},
 		{Key: "u", Args: "<block> <n>", Description: "Take suggestion <n>", Example: "u 3 2"},
 		{Key: "r", Args: "[repo]", Description: "Remember last assignment", Example: "r"},
+		{Key: "m", Args: "<n>", Description: "Create suggested rule", Example: "m 1"},
+		{Key: "x", Args: "<n>", Description: "Reject suggested rule", Example: "x 1"},
 	}},
 	{Name: "Confirm", Commands: []reviewCommand{
 		{Key: "c", Args: "<block>", Verb: "confirm", Description: "Confirm a block", Example: "c 3"},
@@ -138,6 +143,10 @@ func msgReviewSuggestionsHeader(index int) string {
 
 func msgReviewSuggestion(k int, c suggest.Candidate) string {
 	return fmt.Sprintf("     %d) %s  %s", k, SanitizeForTerminal(c.Key), SanitizeForTerminal(c.Summary))
+}
+
+func msgReviewRuleSuggestion(s review.RuleSuggestion) string {
+	return fmt.Sprintf("     %d) %s -> %s (%d days)", s.Number, SanitizeForTerminal(s.Repo), SanitizeForTerminal(s.Ticket), s.Days)
 }
 
 func msgReviewRememberOffer(o review.RememberOffer) string {

@@ -28,6 +28,8 @@ var purgePromptWording = map[string]string{
 	"default_task_consent": "consent to create them",
 	"archived_days":        "list of archived days",
 	"autopilot_holds":      "autopilot holds",
+
+	"rejected_rule_suggestions": "rejected rule suggestions",
 }
 
 // The question names everything purge deletes. The tables are read from the

@@ -176,6 +176,8 @@ func TestEventsAreImmutable(t *testing.T) {
 		// The autopilot holds live in their own table.
 		"HoldDay": true, "ReleaseHold": true, "HeldDays": true,
 		"EarliestEventAt": true,
+		// Rejected rule suggestions live in their own table.
+		"RejectRuleSuggestion": true, "RejectedRuleSuggestions": true,
 	}
 	for i := 0; i < typ.NumMethod(); i++ {
 		name := typ.Method(i).Name
@@ -267,6 +269,10 @@ func TestPurgeRemovesEventsOverridesAndLedger(t *testing.T) {
 	}
 
 	if err := s.HoldDay(ctx, "2026-01-02", base); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.RejectRuleSuggestion(ctx, RejectedRuleSuggestion{Repo: "/work/app", Ticket: "TICKT-2", RejectedAt: base}); err != nil {
 		t.Fatal(err)
 	}
 
