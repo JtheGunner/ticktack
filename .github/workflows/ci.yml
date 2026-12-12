@@ -87,7 +87,7 @@ jobs:
         shell: bash
         run: |
           df -h /dev/shm || true
-          free_kb=$(df -Pk /dev/shm 2>/dev/null | awk 'NR==2 {print $4}')
+          free_kb=$(df -Pk /dev/shm 2>/dev/null | awk 'NR==2 {print $4}') || free_kb=0
           if [ "${free_kb:-0}" -lt 32768 ] || ! dir=$(mktemp -d /dev/shm/ticktack.XXXXXX); then
             echo "::warning::/dev/shm is missing or too small, test files stay on disk"
             exit 0
