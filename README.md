@@ -572,7 +572,7 @@ The three Linux jobs (`lint`, `test (ubuntu-latest)`, `tidy`) can run on a self-
 | `USE_LOCAL_RUNNER=true`, push to `main` or pull request from a branch of this repository | self-hosted, labels `self-hosted`, `local`, `docker`, `debian` |
 | `USE_LOCAL_RUNNER=true`, pull request from a fork | GitHub-hosted `ubuntu-latest` |
 
-The macOS jobs, `docs-drift` and the release workflow always use GitHub-hosted runners; the release workflow holds the `HOMEBREW_TAP_GITHUB_TOKEN` secret. If the self-hosted runner is offline, set the variable to `false`, otherwise the jobs wait for a runner. The runner needs Go build tools (`gcc` for `go test -race`) and no Docker.
+The macOS jobs, `docs-drift` and the release workflow always use GitHub-hosted runners; the release workflow holds the `HOMEBREW_TAP_GITHUB_TOKEN` secret. If the self-hosted runner is offline, set the variable to `false`, otherwise the jobs wait for a runner. The runner needs Go build tools (`gcc` for `go test -race`) and no Docker. On a self-hosted runner the `test` job puts the temporary test files into `/dev/shm`, because most tests write SQLite databases and a slow disk makes them many times slower. It needs 32 MB free there, otherwise the job warns and uses the disk. Packages whose tests run scripts from a temporary directory stay on disk, because `/dev/shm` is usually mounted `noexec`.
 
 > [!WARNING]
 > A job on a self-hosted runner runs the repository's code on that machine, and this repository is public. The condition in `ci.yml` only routes trusted runs to the runner; it is **not** a security boundary, because a pull request can change the workflow file itself. The protection is server-side:
