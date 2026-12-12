@@ -2,6 +2,7 @@ package ledger
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"time"
@@ -34,6 +35,9 @@ type ProvisionOptions struct {
 	DryRun bool
 	// Now supplies the consent time.
 	Now func() time.Time
+	// StopOnUnreachable ends the run at the first request that got no answer,
+	// like SyncOptions.StopOnUnreachable.
+	StopOnUnreachable bool
 }
 
 // ProvisionedTask names the standard task of a project.
@@ -155,7 +159,7 @@ func Provision(ctx context.Context, items []sessionizer.DayItem, prov sink.TaskP
 		key, found, err := findTask(ctx, prov, project, tasks[project])
 		if err != nil {
 			err = fmt.Errorf("look up the standard task of %s: %w", project, err)
-			if endsRun(ctx, err) {
+			if endsRun(ctx, err) || (o.StopOnUnreachable && errors.Is(err, sink.ErrUnreachable)) {
 				return nil, report, err
 			}
 			// A failed lookup says nothing about whether the task exists, so
@@ -195,7 +199,7 @@ func Provision(ctx context.Context, items []sessionizer.DayItem, prov sink.TaskP
 				key, err := prov.CreateIssue(ctx, project, o.Summary, defaultIssueDescription())
 				if err != nil {
 					err = fmt.Errorf("create the standard task of %s: %w", project, err)
-					if endsRun(ctx, err) {
+					if endsRun(ctx, err) || (o.StopOnUnreachable && errors.Is(err, sink.ErrUnreachable)) {
 						return nil, report, err
 					}
 					failed[project] = err

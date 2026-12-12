@@ -25,6 +25,8 @@ type reviewStore interface {
 	review.Store
 	ArchivedDay(ctx context.Context, day string) (store.ArchivedDay, bool, error)
 	ReplaceProjects(ctx context.Context, projects []store.Project, fetchedAt time.Time) error
+	EarliestEventAt(ctx context.Context) (time.Time, bool, error)
+	LedgerRowsForDate(ctx context.Context, date string) ([]store.LedgerRow, error)
 	Close() error
 }
 
@@ -68,16 +70,22 @@ func defaultReviewDeps(cmd *cobra.Command) reviewDeps {
 
 func newReviewCommand() *cobra.Command {
 	var day string
+	var all bool
 	cmd := &cobra.Command{
 		Use:   "review",
 		Short: msgReviewReviewShort,
 		Long:  msgReviewReviewLong,
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if all {
+				return runReviewAll(cmd.Context(), defaultReviewDeps(cmd))
+			}
 			return runReview(cmd.Context(), defaultReviewDeps(cmd), day)
 		},
 	}
 	cmd.Flags().StringVar(&day, "day", "", msgReviewDayFlag)
+	cmd.Flags().BoolVar(&all, "all", false, msgReviewAllFlag)
+	cmd.MarkFlagsMutuallyExclusive("all", "day")
 	return cmd
 }
 
@@ -101,20 +109,29 @@ func runReview(ctx context.Context, deps reviewDeps, dayFlag string) error {
 	}
 	defer func() { _ = st.Close() }()
 
-	var opts []review.Option
-	if deps.NewIssueSource != nil {
-		// Suggestions are a convenience: any failure to set them up is ignored.
-		if src, err := deps.NewIssueSource(cfg); err == nil && src != nil {
-			opts = append(opts, review.WithIssueSource(src))
-			refreshProjectList(ctx, deps, cfg, src, st)
-		}
-	}
+	opts := suggestionOptions(ctx, deps, cfg, st)
 	session, err := review.NewSession(ctx, st, cfg, day, deps.Now, opts...)
 	if err != nil {
 		return err
 	}
 	r := &reviewRun{ctx: ctx, s: session, out: deps.Out, render: deps.Render, in: bufio.NewScanner(deps.In), loc: loc, day: day}
-	return r.loop()
+	_, err = r.loop()
+	return err
+}
+
+// suggestionOptions sets up the ticket suggestions of a review run and
+// refreshes the cached project list with the same source.
+func suggestionOptions(ctx context.Context, deps reviewDeps, cfg config.Config, st reviewStore) []review.Option {
+	if deps.NewIssueSource == nil {
+		return nil
+	}
+	// Suggestions are a convenience: any failure to set them up is ignored.
+	src, err := deps.NewIssueSource(cfg)
+	if err != nil || src == nil {
+		return nil
+	}
+	refreshProjectList(ctx, deps, cfg, src, st)
+	return []review.Option{review.WithIssueSource(src)}
 }
 
 // refreshProjectList refreshes the cached YouTrack project list so the review
@@ -143,6 +160,10 @@ type reviewRun struct {
 	in     *bufio.Scanner
 	loc    *time.Location
 	day    civil.Date
+	// all is set for a run over every open day, which adds the "n" action.
+	all bool
+	// hint is printed below the key bar; an --all run names the day there.
+	hint string
 	// held collects the feedback lines of the running action so they print
 	// below the re-rendered table, next to the prompt.
 	held []string
@@ -174,7 +195,9 @@ func (r *reviewRun) flushHeld() {
 	r.held = nil
 }
 
-func (r *reviewRun) loop() error {
+// loop shows the day and runs actions until the user leaves it. next reports
+// that the user asked for the following day of an --all run.
+func (r *reviewRun) loop() (next bool, err error) {
 	r.show()
 	for {
 		r.printf("%s", msgReviewPrompt)
@@ -187,6 +210,10 @@ func (r *reviewRun) loop() error {
 			continue
 		}
 		if line == "q" {
+			break
+		}
+		if r.all && line == "n" {
+			next = true
 			break
 		}
 		r.hold = true
@@ -202,10 +229,10 @@ func (r *reviewRun) loop() error {
 		r.flushHeld()
 	}
 	if err := r.in.Err(); err != nil {
-		return err
+		return false, err
 	}
 	r.finish()
-	return r.s.Finish(r.ctx)
+	return next, r.s.Finish(r.ctx)
 }
 
 func (r *reviewRun) show() {
@@ -244,6 +271,9 @@ func (r *reviewRun) show() {
 	}
 	r.println("")
 	r.showLines(reviewKeyBarLines(r.render))
+	if r.hint != "" {
+		r.say(render.StatusInfo, r.hint)
+	}
 }
 
 // showItems prints the rounded minutes per ticket with their tier breakdown.
@@ -355,6 +385,10 @@ func (r *reviewRun) finish() {
 	r.say(render.StatusInfo, msgReviewSummary(sum))
 	if sum.CapBlocked {
 		r.say(render.StatusWarn, msgReviewCapBlocked)
+	}
+	// An --all run names the next step once, after its last day.
+	if r.all {
+		return
 	}
 	if sum.Confirmed == 0 {
 		r.say(render.StatusInfo, msgReviewNothingYet)

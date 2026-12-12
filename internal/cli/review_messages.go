@@ -214,6 +214,14 @@ const (
 	msgReviewReviewShort = "Review the day's blocks and confirm what may be booked"
 	msgReviewReviewLong  = `Show the day as a numbered timeline with tier and reason per block, then
 confirm, reassign, discard, mark as break or split entries. Only confirmed
-items are booked by ` + "`ticktack sync`" + `. Corrections are stored as overrides.`
+items are booked by ` + "`ticktack sync`" + `. Corrections are stored as overrides.
+
+With --all every past day that is still open is shown, oldest first. Type
+"n" for the next day and "q" to end the run; what you confirmed stays.`
 	msgReviewDayFlag = "day to review as YYYY-MM-DD (default: today)"
+	msgReviewAllFlag = "review every past day that is still open, oldest first"
+
+	msgReviewAllDay         = "Day %d of %d: n goes to the next day, q ends the review."
+	msgReviewAllNothingOpen = "No past day is waiting for review."
+	msgReviewAllNextStep    = "Book the confirmed days with `ticktack sync --all`."
 )

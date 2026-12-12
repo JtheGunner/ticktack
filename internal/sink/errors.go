@@ -25,4 +25,7 @@ var (
 	// have stored all the same: no usable answer arrived. Such a request is
 	// never repeated; the caller looks the object up by its marker instead.
 	ErrOutcomeUnclear = errors.New("youtrack: outcome unclear (the request may have been stored)")
+	// ErrUnreachable marks a request that got no answer at all: the network
+	// or the server is down.
+	ErrUnreachable = errors.New("youtrack: unreachable")
 )

@@ -251,6 +251,16 @@ ticktack sync
 ticktack undo
 ```
 
+Left some days open? Both commands take `--all` instead of a day:
+
+```sh
+ticktack review --all   # every past day that is still open, oldest first
+ticktack sync --all     # every day with confirmed items
+```
+
+- `review --all` leaves out today, archived days and days whose whole time the auto mode already booked. A day where it left time unbooked is shown. Type `n` for the next day and `q` to end the run; what you confirmed stays.
+- `sync --all` includes today and never deletes. A day with a booked work item that would have to be removed is left out as a whole and named, so you can run `ticktack sync --day` for it. A day above the daily cap is named too; the other days are still booked and the command exits with an error.
+
 `ticktack sync` keeps YouTrack in step with the day. The commit subjects in a work item come only from commits whose own branch carries the item's ticket; time moved to a ticket by a pin or a reassignment does not pull in commits from other branches or repositories. A work item booked earlier is deleted when its block was later reassigned, discarded or rounded to zero; `--dry-run` shows the deletion first and `ticktack undo` books the item again with the text it had. A booked item is left alone only when both its minutes and its text are unchanged; a new commit that changes the text updates the item, and `ticktack undo` restores the earlier minutes together with the earlier text. A booking whose item still exists but waits for a new confirmation is left untouched. A booked work item that was deleted in YouTrack is booked again by the next sync and reported as `repaired`.
 
 > [!NOTE]
@@ -387,11 +397,11 @@ Resolution order for a block:
 | 🗑️ | `ticktack purge`                | Empty the local database: events, overrides, ledger and sync history, review state, learned rules, digests, the cached project list, standard tasks, the consent to create them, the list of archived days and the autopilot holds (`--yes` skips the prompt). Config, token, agent and shell hook stay. |
 | 🧽 | `ticktack purge --expired`      | Delete only the raw events of fully booked days older than `retention_days` (`--dry-run` prints the number of events and days without deleting; `--yes` skips the prompt). The days can no longer be re-derived. See [Retention](#retention). |
 | ▶️ | `ticktack resume`               | Resume capture after a pause.                                                        |
-| ✅ | `ticktack review`               | Review the day's blocks and confirm what may be booked (`--day`).                    |
+| ✅ | `ticktack review`               | Review the day's blocks and confirm what may be booked (`--day`, `--all`).                    |
 | 🔭 | `ticktack scan`                 | Read the git reflog of the repositories in `repo_paths` and store repo and branch context (`--since YYYY-MM-DD`, default: the start of the day 7 days ago). |
 | 👀 | `ticktack status`               | Show what ticktack currently detects.                                                |
 | 📌 | `ticktack switch TICKET`        | Attribute time to a ticket from now on; `--clear` or `switch auto` returns to detection. |
-| 📒 | `ticktack sync`                 | Book the confirmed time of a day in YouTrack (`--day`, `--dry-run`).                 |
+| 📒 | `ticktack sync`                 | Book the confirmed time of a day in YouTrack (`--day`, `--all`, `--dry-run`).                 |
 | 📋 | `ticktack today`                | List today's blocks and totals (`--day YYYY-MM-DD`).                                 |
 | ↩️ | `ticktack undo`                 | Revert the last sync.                                                                |
 | 🧹 | `ticktack uninstall`            | Remove the launchd jobs, the shell hook block, the keychain token, the log file and the state files (`--yes` skips the prompt). See [Uninstall](#uninstall). |

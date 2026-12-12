@@ -23,7 +23,7 @@ import (
 // reason is printed, so they are never booked on a guess. Items of a project
 // whose lookup or creation failed are dropped too and returned in the
 // report's Failed for the sync report; a stop error ends the run instead.
-func provisionStandardTasks(ctx context.Context, out io.Writer, in io.Reader, r render.Renderer, cfg config.Config, st *store.Store, target sink.TimeSink, items []sessionizer.DayItem, dryRun bool) ([]sessionizer.DayItem, ledger.ProvisionReport, error) {
+func provisionStandardTasks(ctx context.Context, out io.Writer, in io.Reader, r render.Renderer, cfg config.Config, st *store.Store, target sink.TimeSink, items []sessionizer.DayItem, dryRun, stopOnUnreachable bool) ([]sessionizer.DayItem, ledger.ProvisionReport, error) {
 	if cfg.DefaultIssue == nil {
 		return items, ledger.ProvisionReport{}, nil
 	}
@@ -49,6 +49,8 @@ func provisionStandardTasks(ctx context.Context, out io.Writer, in io.Reader, r 
 		Summary: cfg.DefaultIssue.Summary,
 		Confirm: confirm,
 		DryRun:  dryRun,
+
+		StopOnUnreachable: stopOnUnreachable,
 	})
 	if err != nil {
 		return nil, report, err

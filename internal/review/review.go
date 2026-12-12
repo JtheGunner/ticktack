@@ -257,6 +257,32 @@ func ConfirmedItems(ctx context.Context, st Store, cfg config.Config, day civil.
 	return out, nil
 }
 
+// Pending reports whether the day still waits for a review: it has an item
+// that is unassigned or not confirmed at its current minutes, or its total is
+// above the daily cap and was not acknowledged.
+func Pending(ctx context.Context, st Store, cfg config.Config, day civil.Date) (bool, error) {
+	d, err := LoadDay(ctx, st, cfg, day)
+	if err != nil {
+		return false, err
+	}
+	if d.OverCap {
+		acked, err := capAcknowledged(ctx, st, d)
+		if err != nil || !acked {
+			return !acked, err
+		}
+	}
+	confirmed, err := confirmedSet(ctx, st, day)
+	if err != nil {
+		return false, err
+	}
+	for _, it := range d.Items {
+		if it.Minutes > 0 && (it.Ticket == "" || !isConfirmed(confirmed, it)) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func capAcknowledged(ctx context.Context, st Store, d Day) (bool, error) {
 	a, ok, err := st.CapAcknowledgementFor(ctx, d.Date.String())
 	if err != nil {

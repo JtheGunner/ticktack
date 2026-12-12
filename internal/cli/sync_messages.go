@@ -53,7 +53,20 @@ only booked after the cap warning was acknowledged in review.
 
 A work item booked earlier is deleted when the day no longer has time for its
 ticket, for example after the block was reassigned or discarded in review.
-"ticktack undo" books it again.` + msgBookingLockHelpDryRun
+"ticktack undo" books it again.
+
+With --all every day with confirmed items is booked, today included. Such a
+run never deletes: a day with a booked item that would have to be removed is
+left out as a whole and named, so you can run "ticktack sync --day" for it.
+A day above the daily cap is named too, the other days are still booked and
+the command exits with an error.` + msgBookingLockHelpDryRun
 	msgSyncDayFlag    = "local day to book as YYYY-MM-DD (default: today)"
 	msgSyncDryRunFlag = "print the plan without booking anything"
+	msgSyncAllFlag    = "book every day with confirmed items; never deletes"
+
+	msgSyncAllNothingConfirmed = "Nothing is confirmed yet, so nothing was booked. Run `ticktack review --all` first."
+	msgSyncAllStaleDay         = "%s: not booked, because a booked work item would have to be removed: run `ticktack sync --day %s`"
+	msgSyncAllDaysNotBooked    = "%d day(s) were not booked, see above"
+	msgSyncAllDayWouldBook     = "%s: %s for %s would be booked once its standard task exists."
+	msgSyncAllItemsFailed      = "%d item(s) failed and %d were not sent, see above"
 )

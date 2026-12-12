@@ -145,18 +145,23 @@ func newSyncCommand() *cobra.Command {
 
 func newSyncCommandWith(deps syncDeps) *cobra.Command {
 	var dayFlag string
-	var dryRun bool
+	var dryRun, all bool
 	cmd := &cobra.Command{
 		Use:   "sync",
 		Short: msgSyncSyncShort,
 		Long:  msgSyncSyncLong,
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if all {
+				return runSyncAll(cmd.Context(), cmd.OutOrStdout(), deps.forCommand(cmd), dryRun)
+			}
 			return runSync(cmd.Context(), cmd.OutOrStdout(), deps.forCommand(cmd), dayFlag, dryRun)
 		},
 	}
 	cmd.Flags().StringVar(&dayFlag, "day", "", msgSyncDayFlag)
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, msgSyncDryRunFlag)
+	cmd.Flags().BoolVar(&all, "all", false, msgSyncAllFlag)
+	cmd.MarkFlagsMutuallyExclusive("all", "day")
 	return cmd
 }
 
@@ -218,7 +223,7 @@ func runSync(ctx context.Context, out io.Writer, deps syncDeps, dayFlag string, 
 		return err
 	}
 	confirmed := items
-	items, provisioned, err := provisionStandardTasks(ctx, out, deps.In, deps.Render, cfg, st, target, items, dryRun)
+	items, provisioned, err := provisionStandardTasks(ctx, out, deps.In, deps.Render, cfg, st, target, items, dryRun, false)
 	if endsRun(ctx, err) {
 		// The run ends before anything is sent, so every item is listed as
 		// not sent, exactly as when booking itself is stopped.
@@ -262,7 +267,7 @@ func parseDay(flag string, now time.Time) (civil.Date, error) {
 // outside the program (keys, reasons, server errors) is sanitised before it is
 // laid out or styled.
 func printReport(out io.Writer, r render.Renderer, report ledger.Report, planOnly bool) {
-	if len(report.Items) == 0 {
+	if len(report.Items) == 0 && report.Skipped == 0 {
 		_, _ = fmt.Fprintln(out, r.Gutter(render.StatusInfo, msgNoTimeToBook))
 		return
 	}

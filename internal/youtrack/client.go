@@ -466,6 +466,18 @@ func mayHaveBeenStored(status int) bool {
 	return status < 300 || status >= 500
 }
 
+// noAnswerError is a transport failure: it keeps the message of the cause and
+// also matches sink.ErrUnreachable.
+type noAnswerError struct{ cause error }
+
+func (e noAnswerError) Error() string { return e.cause.Error() }
+
+// Unwrap returns the cause alone: a second wrapped error would make this one
+// look like a joined list of separate failures.
+func (e noAnswerError) Unwrap() error { return e.cause }
+
+func (e noAnswerError) Is(target error) bool { return target == sink.ErrUnreachable }
+
 // once sends a single request. status is 0 if no response was received.
 func (c *Client) once(ctx context.Context, method, target string, payload []byte, out any) (status int, retryAfter time.Duration, err error) {
 	var rdr io.Reader
@@ -484,7 +496,10 @@ func (c *Client) once(ctx context.Context, method, target string, payload []byte
 	resp, err := c.http.Do(req)
 	if err != nil {
 		// Context errors stay matchable; the url.Error text holds no credentials.
-		return 0, 0, err
+		if ctx.Err() != nil {
+			return 0, 0, err
+		}
+		return 0, 0, noAnswerError{err}
 	}
 	defer func() { _ = resp.Body.Close() }()
 

@@ -137,7 +137,7 @@ func TestSyncSkipsExistingItemTheMarkerLookupDoesNotSee(t *testing.T) {
 
 	rep := mustSync(t, items, blindMarkerSink{fakeSink: inner}, opts(repo))
 
-	if rep.Skipped != 1 || rep.Repaired+rep.Created+rep.Failed != 0 || rep.Items[0].Reason != skipReasonUnchanged {
+	if rep.Skipped != 1 || rep.Repaired+rep.Created+rep.Failed != 0 || rep.Items[0].Reason != UnchangedReason {
 		t.Fatalf("report = %+v", rep)
 	}
 	if want := []string{"exists:" + bookedID}; !equalStrings(inner.calls, want) {
