@@ -145,6 +145,7 @@ const (
 	msgAutopilotActive         = "active: the agent books completed days every 30 minutes, looking back %d days"
 	msgAutopilotNeutralBooked  = "uncertain time is booked on the standard task"
 	msgAutopilotNeutralSkipped = "uncertain and unassigned time is skipped because no [default_issue] is configured"
+	msgAutopilotMaxDay         = "days above %s are left for review (autopilot_max_day)"
 	msgAutopilotLastRun        = "last digest written %s ago"
 	msgAutopilotLastUnreadable = "last digest written %s ago has no readable totals line: see `ticktack digest`"
 	msgAutopilotLastFail       = "last run failed %d item(s) (%d failed, %d not sent), written %s ago: see `ticktack digest`"

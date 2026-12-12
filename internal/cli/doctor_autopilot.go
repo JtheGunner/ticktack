@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/JtheGunner/ticktack/internal/auto"
 	"github.com/JtheGunner/ticktack/internal/store"
@@ -37,7 +38,12 @@ func checkAutopilot(ctx context.Context, deps doctorDeps) checkResult {
 	if cfg.DefaultIssue != nil {
 		neutral = msgAutopilotNeutralBooked
 	}
-	return infoResult(msgCheckAutopilot, fmt.Sprintf(msgAutopilotActive, auto.LookbackDays(cfg.Auto))+"; "+neutral+"; "+lastDigestAge(ctx, deps))
+	parts := []string{fmt.Sprintf(msgAutopilotActive, auto.LookbackDays(cfg.Auto)), neutral}
+	if limit := cfg.Auto.AutopilotMaxDay; limit > 0 {
+		parts = append(parts, fmt.Sprintf(msgAutopilotMaxDay, formatMinutes(int(limit/time.Minute))))
+	}
+	parts = append(parts, lastDigestAge(ctx, deps))
+	return infoResult(msgCheckAutopilot, strings.Join(parts, "; "))
 }
 
 // lastDigestAge describes when the last auto digest was written, which is the

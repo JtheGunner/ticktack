@@ -161,3 +161,9 @@ trusted_days = 10
 # Whole number from 1 to 31 (default 7). Autopilot only: how many completed
 # days back the agent looks.
 autopilot_lookback_days = 7
+# Autopilot only, off unless set: the autopilot books no day whose total is above
+# this, including time without a ticket. Such a day is left for
+# `ticktack review` and `ticktack sync`, which this setting does not affect.
+# A duration above 0; remove the line to turn the limit off. It applies in
+# addition to daily_cap, also with daily_cap_enabled = false.
+# autopilot_max_day = "12h0m0s"

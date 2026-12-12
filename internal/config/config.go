@@ -78,6 +78,10 @@ type Auto struct {
 	// AutopilotLookbackDays is how many completed days back the autopilot
 	// looks. It only matters in autopilot mode.
 	AutopilotLookbackDays int
+	// AutopilotMaxDay is the longest day the autopilot books on its own; a
+	// longer one is left for review. Zero means no limit. It only matters in
+	// autopilot mode and is independent of the daily cap.
+	AutopilotMaxDay time.Duration
 }
 
 // Autopilot reports whether the autopilot is active: auto mode is enabled and
@@ -207,6 +211,7 @@ type fileConfig struct {
 		TrustedDays           *int    `toml:"trusted_days"`
 		Mode                  *string `toml:"mode"`
 		AutopilotLookbackDays *int    `toml:"autopilot_lookback_days"`
+		AutopilotMaxDay       *string `toml:"autopilot_max_day"`
 	} `toml:"auto"`
 }
 
@@ -410,7 +415,33 @@ func build(raw fileConfig) (Config, error) {
 		}
 		cfg.Auto.AutopilotLookbackDays = *days
 	}
+	maxDay, err := buildAutopilotMaxDay(raw.Auto.AutopilotMaxDay)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.Auto.AutopilotMaxDay = maxDay
 	return cfg, nil
+}
+
+// buildAutopilotMaxDay validates auto.autopilot_max_day. An absent key means no
+// limit; a present one must be a positive duration, so a value that limits
+// nothing is never taken silently.
+func buildAutopilotMaxDay(raw *string) (time.Duration, error) {
+	if raw == nil {
+		return 0, nil
+	}
+	const key = "auto.autopilot_max_day"
+	d, err := time.ParseDuration(*raw)
+	if err != nil {
+		return 0, fmt.Errorf("%s: %w", key, err)
+	}
+	if d < 0 {
+		return 0, fmt.Errorf("%s must not be negative, got %q", key, *raw)
+	}
+	if d == 0 {
+		return 0, fmt.Errorf(msgZeroDuration, key, msgZeroFixMaxDay)
+	}
+	return d, nil
 }
 
 // buildDefaultIssue validates the [default_issue] table. An absent table turns
