@@ -51,9 +51,9 @@ func trimRepo(repo string) string {
 	return strings.TrimRight(repo, "/")
 }
 
-// repoMatches reports whether path equals repo or lies below it, on a path
+// RepoMatches reports whether path equals repo or lies below it, on a path
 // boundary. Trailing slashes on repo are ignored.
-func repoMatches(repo, path string) bool {
+func RepoMatches(repo, path string) bool {
 	repo = trimRepo(repo)
 	if repo == "" {
 		return false
@@ -67,7 +67,7 @@ func matchRepoRule(rules []RepoRule, repo string) (RepoRule, bool) {
 	var best RepoRule
 	found := false
 	for _, r := range rules {
-		if !repoMatches(r.Repo, repo) {
+		if !RepoMatches(r.Repo, repo) {
 			continue
 		}
 		if !found || betterRepoRule(r, best) {
@@ -97,7 +97,7 @@ func matchLearned(rules []LearnedRule, repo, branch string) (LearnedRule, bool) 
 		if r.Repo == "" && r.Branch == "" {
 			continue // would match everything
 		}
-		if r.Repo != "" && !repoMatches(r.Repo, repo) {
+		if r.Repo != "" && !RepoMatches(r.Repo, repo) {
 			continue
 		}
 		if r.Branch != "" && r.Branch != branch {
