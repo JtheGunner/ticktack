@@ -13,11 +13,13 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# The Linux jobs (lint, test on ubuntu-latest, tidy) run on the self-hosted runner
+# The Linux jobs (lint, test on ubuntu-latest, tidy) run on the self-hosted Linux
+# runner and the macOS jobs (lint-macos, test on macos-latest, build) on the
+# self-hosted Mac
 # when the repository variable USE_LOCAL_RUNNER is "true" and the run is trusted:
 # a push, or a pull request from a branch of this repository. Fork pull requests
 # and every run with the variable unset or not "true" use GitHub-hosted
-# ubuntu-latest. macOS jobs always stay on GitHub-hosted runners. The runs-on
+# runners. Dependabot pull requests never run on the Mac. The runs-on
 # expression is repeated per job because workflow YAML has no shared variables.
 # The condition only routes trusted runs; it is NOT a security boundary, because a
 # pull request can edit this file. The real protection is server-side: the
@@ -44,7 +46,7 @@ jobs:
   # is the only way the darwin build-tagged files are ever analysed.
   lint-macos:
     name: lint-macos
-    runs-on: macos-latest
+    runs-on: ${{ (vars.USE_LOCAL_RUNNER == 'true' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'))) && fromJSON('["self-hosted","macOS","ARM64"]') || 'macos-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -53,14 +55,15 @@ jobs:
       - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
         with:
           go-version-file: go.mod
-          cache: true
+          cache: ${{ runner.environment == 'github-hosted' || runner.os != 'macOS' }}
       - uses: golangci/golangci-lint-action@82606bf257cbaff209d206a39f5134f0cfbfd2ee # v9.2.1
         with:
           version: v2.15.0
+          skip-cache: ${{ runner.environment == 'self-hosted' }}
 
   test:
     name: test (${{ matrix.os }})
-    runs-on: ${{ (matrix.os == 'ubuntu-latest' && vars.USE_LOCAL_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","local","docker","debian"]') || matrix.os }}
+    runs-on: ${{ (matrix.os == 'ubuntu-latest' && vars.USE_LOCAL_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","local","docker","debian"]') || (matrix.os == 'macos-latest' && vars.USE_LOCAL_RUNNER == 'true' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'))) && fromJSON('["self-hosted","macOS","ARM64"]') || matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -75,7 +78,7 @@ jobs:
       - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
         with:
           go-version-file: go.mod
-          cache: true
+          cache: ${{ runner.environment == 'github-hosted' || runner.os != 'macOS' }}
       # The disk of the self-hosted runner is slow to sync, and most tests write
       # SQLite databases into t.TempDir(). -exec moves the temporary directories
       # of the test binaries into memory. Builds stay on disk, because /dev/shm
@@ -83,7 +86,7 @@ jobs:
       # tests run scripts from a temporary directory stay on disk: add any new
       # one to the list below, or its tests are skipped or weakened.
       - name: Keep test files in memory
-        if: runner.environment == 'self-hosted'
+        if: runner.environment == 'self-hosted' && runner.os == 'Linux'
         shell: bash
         run: |
           df -h /dev/shm || true
@@ -120,7 +123,7 @@ jobs:
 
   build:
     name: build
-    runs-on: macos-latest
+    runs-on: ${{ (vars.USE_LOCAL_RUNNER == 'true' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'))) && fromJSON('["self-hosted","macOS","ARM64"]') || 'macos-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -129,7 +132,7 @@ jobs:
       - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
         with:
           go-version-file: go.mod
-          cache: true
+          cache: ${{ runner.environment == 'github-hosted' || runner.os != 'macOS' }}
       - run: make build
 
   tidy:
