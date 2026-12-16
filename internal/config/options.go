@@ -28,6 +28,8 @@ var freeFormTables = map[string]bool{
 	"titlehint.projects": true,
 	"app_classes":        true,
 	"rules":              true,
+
+	"context_max_age_by_source": true,
 }
 
 type lineKind int

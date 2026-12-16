@@ -75,6 +75,16 @@ Context loses certainty with age. A branch seen at 08:00 does not vouch for the 
 
 The limit decides how sure a time is, never which ticket it gets. Short stretches are folded into or merged with their neighbours as under the default of two hours, whatever `context_max_age` is set to; the configured value then gives each stretch its tier.
 
+Sources can have their own limit. A window title seen once says less about the hours that follow in a browser than in an editor, so you may want to trust it longer or shorter than a shell prompt:
+
+```toml
+[context_max_age_by_source]
+title = "6h"
+shell = "1h"
+```
+
+The keys are `git`, `shell` and `title`; a source without an entry uses `context_max_age`, and `"0"` turns the limit off for that source. When several sources confirmed the same repository and branch, the context stays confirmed until the latest of their limits ends, so a later confirmation never shortens it.
+
 ---
 
 ## 📦 Install
@@ -330,6 +340,7 @@ A complete, commented example lives in [`examples/config.toml`](examples/config.
 | `idle_threshold`     | `"3m0s"`               | A presence sample with at least this much idle time is ignored; time after the last input is never booked. |
 | `min_block_duration` | `"10m0s"`              | Shorter blocks join a same-ticket neighbour, fold into the ticket they sit between (only when the short block itself is `explicit` or `rule`; the result never has a higher tier than either side), or become one block that needs a ticket. |
 | `context_max_age`    | `"2h0m0s"`             | Context not confirmed for this long is only `suggested`. It changes the tier only, never the ticket. `"0"` turns this limit off. A pin does not depend on it: it is `suggested` from the day after it was set, also with `"0"`. |
+| `[context_max_age_by_source]` | empty | The same limit for one source (`git`, `shell`, `title`) in place of `context_max_age`. |
 | `rounding`           | `"15m0s"`              | Booked durations are rounded to a multiple of this. Must be whole minutes; `"1m"` books exact minutes. |
 | `daily_cap`          | `"10h0m0s"`            | Maximum time booked per day; above it, review must acknowledge. |
 | `daily_cap_enabled`  | `true`                 | `false` turns the daily cap off: no warning, and neither `sync` nor `auto` is blocked by it. |

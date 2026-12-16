@@ -162,8 +162,12 @@ func printExplanation(deps dailyDeps, ex explain.Explanation, n int, label strin
 			conclusions = append(conclusions, r.Gutter(render.StatusWarn, SanitizeForTerminal(msgExplainAppClass(ex.AppClass, ex.App))))
 		}
 		if ex.Stale {
+			countedFrom := ""
+			if !ex.MaxAgeFrom.IsZero() {
+				countedFrom = eventTime(ex.MaxAgeFrom)
+			}
 			conclusions = append(conclusions, r.Gutter(render.StatusWarn, SanitizeForTerminal(msgExplainStale(
-				sessionizer.StaleReason(ex.Age), eventTime(ex.ConfirmedAt), sessionizer.FormatAge(ex.MaxAge), ex.Pinned))))
+				sessionizer.StaleReason(ex.Age), eventTime(ex.ConfirmedAt), sessionizer.FormatAge(ex.MaxAge), ex.MaxAgeSource, countedFrom, ex.Pinned))))
 		}
 	}
 	for _, f := range ex.Folded {

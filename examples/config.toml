@@ -123,6 +123,14 @@ enabled = false
 # [titlehint.projects]
 # "my-ide-project" = "/abs/path/to/repo"
 
+# Optional age limit per source of context, in place of context_max_age:
+# "git", "shell" or "title". "0" turns the limit off for that source. When
+# several sources confirmed the same repository and branch, the latest end
+# counts. It changes the tier only, never the ticket.
+# [context_max_age_by_source]
+# title = "6h"
+# shell = "2h"
+
 # Optional classes for the foreground app, by macOS bundle ID. Nothing is
 # listed by default and ticktack ships no app list: an app that is not listed
 # counts as "work" (the ticket of the current context applies in full).

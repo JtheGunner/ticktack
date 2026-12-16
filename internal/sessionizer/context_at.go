@@ -23,6 +23,8 @@ type ContextDecision struct {
 	// earlier than At (see the package comment on context age). It is zero
 	// when the step carries no context.
 	ConfirmedAt time.Time
+	// confirmed is the latest confirmation of each source, for StaleFrom.
+	confirmed confirmations
 	// Decision is the resolver's verdict; for a manual switch it is explicit
 	// with the reason "manual switch to <ID>" and rule kind ManualRule. It
 	// ignores the age of the context: Config.StaleFrom tells from when on
@@ -41,7 +43,7 @@ func ContextSteps(events []event.Event, rules resolver.Rules) []ContextDecision 
 	for _, step := range steps {
 		out = append(out, ContextDecision{
 			At: step.at, Event: step.event, Signal: step.signal, ManualTicket: step.manualTicket,
-			ConfirmedAt: step.confirmedAt, Decision: step.decision(rules),
+			ConfirmedAt: step.confirmedAt, confirmed: step.confirmed, Decision: step.decision(rules),
 		})
 	}
 	return out

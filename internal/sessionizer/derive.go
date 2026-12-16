@@ -139,6 +139,9 @@ type Config struct {
 	// above it does not fall back to the default. It does not affect a manual
 	// pin, which is carried at its own tier until the end of its day.
 	ContextMaxAge time.Duration
+	// ContextMaxAgeBySource replaces ContextMaxAge for context confirmed by
+	// that event source; zero means no limit for it.
+	ContextMaxAgeBySource map[string]time.Duration
 	// Location is the zone whose calendar days bound the time a manual pin
 	// is carried at its own tier. Nil means UTC.
 	Location *time.Location
@@ -181,6 +184,7 @@ func ConfigFrom(c config.Config) Config {
 		cfg.MinBlock = c.MinBlockDuration
 	}
 	cfg.ContextMaxAge = c.ContextMaxAge
+	cfg.ContextMaxAgeBySource = c.ContextMaxAgeBySource
 	cfg.Location = c.Location
 	cfg.AppClasses = c.AppClasses
 	return cfg
@@ -268,6 +272,7 @@ func DeriveDay(events []event.Event, ov []event.Override, cfg Config, rules reso
 	// configured one (see age_limit.go).
 	reference := cfg
 	reference.ContextMaxAge = referenceContextMaxAge
+	reference.ContextMaxAgeBySource = nil
 	blocks := mergeTouching(attribute(spans, steps, rules, reference))
 	blocks = withParts(blocks, mergeTouching(attribute(spans, steps, rules, cfg)))
 	blocks = resolveShortBlocks(blocks, cfg.MinBlock)
@@ -380,6 +385,9 @@ type contextStep struct {
 	// confirmedAt is when the context of the step was last confirmed, which
 	// can be earlier than at. It is zero when the step carries no context.
 	confirmedAt time.Time
+	// confirmed holds the latest confirmation of each source; the age limit
+	// of each source counts from its own.
+	confirmed confirmations
 }
 
 // decision resolves the step and names the deciding rule. A manual switch is
@@ -418,16 +426,15 @@ type contextSource struct {
 	event  event.Event
 	signal resolver.ContextSignal
 	ok     bool
-	// confirmedAt is the time of the latest context event that set or
-	// confirmed the signal.
-	confirmedAt time.Time
+	// confirmed holds the latest confirmation of the signal by each source.
+	confirmed confirmations
 }
 
 // confirmedBy records e as a confirmation when it names the repository and
 // branch of the source.
 func (s *contextSource) confirmedBy(e event.Event) {
 	if s.ok && s.signal.Repo == e.Repo && s.signal.Branch == e.Branch {
-		s.confirmedAt = maxTime(s.confirmedAt, e.At)
+		s.confirmed = s.confirmed.with(confirmations{e.Source: e.At})
 	}
 }
 
@@ -441,7 +448,7 @@ func (a autoContext) current() contextSource {
 	if a.hint.ok && a.hint.event.App == a.front {
 		if a.hint.signal.Ticket == "" && a.git.ok && a.git.signal.Repo == a.hint.signal.Repo {
 			confirmed := a.git
-			confirmed.confirmedAt = maxTime(a.git.confirmedAt, a.hint.confirmedAt)
+			confirmed.confirmed = a.git.confirmed.with(a.hint.confirmed)
 			return confirmed
 		}
 		return a.hint
@@ -481,7 +488,7 @@ func contextTimeline(sorted []event.Event) ([]contextStep, resolver.ContextSigna
 			auto.front = e.App
 			after := auto.current()
 			if manualTicket == "" && after.ok && (!before.ok || after.signal != before.signal) {
-				steps = append(steps, contextStep{at: e.At, event: after.event, signal: after.signal, confirmedAt: after.confirmedAt})
+				steps = append(steps, contextStep{at: e.At, event: after.event, signal: after.signal, confirmedAt: after.confirmed.latest(), confirmed: after.confirmed})
 			}
 			continue
 		case e.Kind != event.KindContext:
@@ -489,11 +496,11 @@ func contextTimeline(sorted []event.Event) ([]contextStep, resolver.ContextSigna
 		case e.Source == ManualSource:
 			manualTicket = strings.ToUpper(strings.TrimSpace(e.Ticket))
 			// A pin is confirmed by its own event; clearing it confirms nothing.
-			confirmedAt := before.confirmedAt
+			confirmedAt := before.confirmed.latest()
 			if manualTicket != "" {
 				confirmedAt = e.At
 			}
-			steps = append(steps, contextStep{at: e.At, event: e, signal: before.signal, manualTicket: manualTicket, confirmedAt: confirmedAt})
+			steps = append(steps, contextStep{at: e.At, event: e, signal: before.signal, manualTicket: manualTicket, confirmedAt: confirmedAt, confirmed: before.confirmed})
 			continue
 		case e.Repo == "" && e.Branch == "" && e.Ticket == "":
 			// An app-only hint (for example from ActivityWatch) carries no
@@ -502,18 +509,20 @@ func contextTimeline(sorted []event.Event) ([]contextStep, resolver.ContextSigna
 		}
 		src := contextSource{
 			event: e, signal: resolver.ContextSignal{Repo: e.Repo, Branch: e.Branch, Ticket: e.Ticket},
-			ok: true, confirmedAt: e.At,
+			ok: true, confirmed: confirmations{e.Source: e.At},
 		}
 		if e.Source == TitleSource && e.App != "" {
+			src.keep(auto.hint)
 			auto.hint = src
 			auto.git.confirmedBy(e)
 		} else {
+			src.keep(auto.git)
 			auto.git = src
 			auto.hint.confirmedBy(e)
 		}
 		if manualTicket == "" {
 			now := auto.current()
-			steps = append(steps, contextStep{at: e.At, event: now.event, signal: now.signal, confirmedAt: now.confirmedAt})
+			steps = append(steps, contextStep{at: e.At, event: now.event, signal: now.signal, confirmedAt: now.confirmed.latest(), confirmed: now.confirmed})
 		}
 	}
 	return steps, auto.current().signal
