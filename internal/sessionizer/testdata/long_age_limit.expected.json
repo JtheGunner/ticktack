@@ -1,0 +1,66 @@
+[
+  {
+    "Start": "2026-03-02T09:00:00Z",
+    "End": "2026-03-02T09:05:00Z",
+    "Ticket": "",
+    "Tier": "unknown",
+    "Reason": "block shorter than minimum duration",
+    "Rule": "none",
+    "Repo": "",
+    "Branch": ""
+  },
+  {
+    "Start": "2026-03-02T09:05:00Z",
+    "End": "2026-03-02T11:30:00Z",
+    "Ticket": "APP-2",
+    "Tier": "explicit",
+    "Reason": "ticket APP-2 found in branch \"feat/APP-2-work\"",
+    "Rule": "branch-ticket",
+    "Repo": "/work/term-app",
+    "Branch": "feat/APP-2-work"
+  },
+  {
+    "Start": "2026-03-02T11:30:00Z",
+    "End": "2026-03-02T11:48:00Z",
+    "Ticket": "APP-1",
+    "Tier": "explicit",
+    "Reason": "explicit ticket APP-1 on event",
+    "Rule": "event-ticket",
+    "Repo": "/work/ide-app",
+    "Branch": "",
+    "Folded": [
+      {
+        "Start": "2026-03-02T11:36:00Z",
+        "End": "2026-03-02T11:42:00Z",
+        "Ticket": "APP-2"
+      }
+    ]
+  },
+  {
+    "Start": "2026-03-02T11:48:00Z",
+    "End": "2026-03-02T12:20:00Z",
+    "Ticket": "APP-2",
+    "Tier": "explicit",
+    "Reason": "ticket APP-2 found in branch \"feat/APP-2-work\"",
+    "Rule": "branch-ticket",
+    "Repo": "/work/term-app",
+    "Branch": "feat/APP-2-work"
+  },
+  {
+    "Start": "2026-03-02T12:20:00Z",
+    "End": "2026-03-02T13:44:59Z",
+    "Ticket": "APP-1",
+    "Tier": "explicit",
+    "Reason": "explicit ticket APP-1 on event",
+    "Rule": "event-ticket",
+    "Repo": "/work/ide-app",
+    "Branch": "",
+    "Folded": [
+      {
+        "Start": "2026-03-02T13:00:00Z",
+        "End": "2026-03-02T13:06:00Z",
+        "Ticket": "APP-2"
+      }
+    ]
+  }
+]

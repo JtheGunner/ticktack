@@ -56,9 +56,9 @@ func parseDuration(t *testing.T, s string) time.Duration {
 //     the gap, the order in which the agent writes them (the marker first, then
 //     the sample). Earlier the order did not matter; now a sample sorted ahead
 //     of its own gap marker would start a span that the marker closes at once.
-//   - Every fixture sets contextMaxAge to the default of two hours, and each
-//     has a single context event per branch, so nothing confirms the context
-//     later. Time from two hours after that event on is tier suggested with
+//   - Every fixture but long_age_limit.json sets contextMaxAge to the default
+//     of two hours, and each of those has a single context event per branch, so
+//     nothing confirms the context later. Time from two hours after that event on is tier suggested with
 //     the reason "context unconfirmed for <age>" and keeps its ticket.
 //     normal_day.json: the morning block ends one second short of the limit
 //     and keeps tier rule; the block after the break starts 2h20m after the
@@ -71,6 +71,11 @@ func parseDuration(t *testing.T, s string) time.Duration {
 //     between two stretches of APP-2 is folded into one APP-2 block that lists
 //     the folded time; a 6 min block of APP-5 between APP-2 and APP-6 has no
 //     enclosing ticket and stays unknown.
+//   - long_age_limit.json (contextMaxAge 8h): the focus alternates between an
+//     IDE with an old title hint of APP-1 and a terminal on APP-2. The tickets
+//     are those of the default limit (the short terminal stretches between IDE
+//     time fold into APP-1, short IDE stretches inside terminal time stay
+//     unknown); only the tiers are higher.
 //   - app_classes.json: chat is neutral, music is personal. The chat stretch
 //     (08:20-08:40) keeps APP-1 as suggested; the music stretch (09:00-09:24)
 //     is not counted and splits the work into two blocks, with no unknown

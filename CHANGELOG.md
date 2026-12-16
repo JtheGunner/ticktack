@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Window-title hints find the repository of an IDE project by its folder name below `repo_roots`, without an entry in `[titlehint.projects]`. The name must match exactly (case-sensitive); a name that two repositories share finds none, and an explicit entry always wins. It is active as soon as `[titlehint] enabled = true` and `repo_roots` are set, after a restart of the agent. A unique match can reach tier `rule` (repo rule or standard task), so auto mode may book that time.
 - Antigravity (`com.google.antigravity`) and Antigravity IDE (`com.google.antigravity-ide`) are recognised as IDEs. The default window title of Antigravity IDE puts the project first (`project — file`), so only that first part is read; file names give neither a project nor a ticket.
 
+### Changed
+
+- `context_max_age` decides the tier only, never the ticket. Before, a higher limit could move time between two tickets whose stretches alternate. With the default of two hours nothing changes; with another value, `"0"` included, some days now derive other tickets than before.
+
 ### Fixed
 
 - A two-part window title of VS Code, VS Code Insiders, VSCodium, Code - OSS and Cursor without the app name (`file — project`) now yields the project instead of the file name.
