@@ -91,6 +91,11 @@
 //     of its ticket even when that one is shorter, so a short stretch of
 //     presence that context going stale cuts in two keeps its ticket as one
 //     suggested block instead of losing it.
+//   - ContextMaxAge decides the tier only, never the ticket. Which blocks are
+//     merged, folded or demoted is decided as under the default limit of
+//     config.DefaultContextMaxAge; the configured limit then gives each stretch
+//     its tier. A stretch that is only stale under the configured limit stays a
+//     suggestion of its own and does not lower its neighbours.
 //   - Events are sorted by time (then ID) first, so backwards clock jumps
 //     never produce a block with End <= Start.
 //   - Overrides are applied last: the override interval is cut out of the
@@ -222,6 +227,9 @@ type Block struct {
 	// into this block because blocks of its ticket enclose them. Their time is
 	// part of the block and carries its tier and rule.
 	Folded []Fold `json:",omitempty"`
+	// parts holds the attribution under the configured age limit while short
+	// blocks are resolved; it is nil in every block Derive returns.
+	parts []part
 }
 
 // Fold records a short block that was folded into an enclosing block (see
@@ -256,9 +264,14 @@ func DeriveDay(events []event.Event, ov []event.Override, cfg Config, rules reso
 		return Result{}
 	}
 	steps, _ := contextTimeline(sorted)
-	blocks := attribute(spans, steps, rules, cfg)
-	blocks = mergeTouching(blocks)
+	// Tickets are decided under the reference age limit, tiers under the
+	// configured one (see age_limit.go).
+	reference := cfg
+	reference.ContextMaxAge = referenceContextMaxAge
+	blocks := mergeTouching(attribute(spans, steps, rules, reference))
+	blocks = withParts(blocks, mergeTouching(attribute(spans, steps, rules, cfg)))
 	blocks = resolveShortBlocks(blocks, cfg.MinBlock)
+	blocks = expandParts(mergeTouching(blocks), cfg.MinBlock)
 	blocks = mergeTouching(blocks)
 	return applyOverrides(blocks, idleGaps(spans, personalRuns(sorted, cfg), cfg.GapThreshold), ov)
 }
@@ -605,6 +618,7 @@ func mergeTouching(blocks []Block) []Block {
 		if n := len(out); n > 0 && out[n-1].End.Equal(b.Start) && sameAttribution(out[n-1], b) {
 			out[n-1].End = b.End
 			out[n-1].Folded = concatFolds(out[n-1].Folded, b.Folded)
+			out[n-1].parts = concatParts(out[n-1].parts, b.parts)
 			continue
 		}
 		out = append(out, b)
@@ -640,6 +654,7 @@ func resolveShortBlocks(blocks []Block, minBlock time.Duration) []Block {
 			}
 			combined := blocks[target]
 			combined.Start, combined.End = blocks[lo].Start, blocks[hi].End
+			combined.parts = joinParts(blocks, i, target, folded)
 			var entry []Fold
 			if folded {
 				entry = []Fold{{Start: blocks[i].Start, End: blocks[i].End, Ticket: blocks[i].Ticket}}
@@ -666,6 +681,7 @@ func resolveShortBlocks(blocks []Block, minBlock time.Duration) []Block {
 			// stop neighbouring demoted blocks from merging into one.
 			blocks[i].Repo = ""
 			blocks[i].Branch = ""
+			blocks[i].parts = nil
 		}
 	}
 	return blocks
