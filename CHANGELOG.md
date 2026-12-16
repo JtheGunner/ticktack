@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-16
+
 ### Added
 
 - `[context_max_age_by_source]` gives `git`, `shell` or `title` context its own age limit, for example `title = "6h"`. Sources without an entry use `context_max_age`, so without the table nothing changes. It decides the tier only, never the ticket. `ticktack explain` names the limit that applied.
@@ -239,7 +241,8 @@ First public release.
 - The git scan (`ticktack scan` and the agent scan) now honours the configured `ticket_pattern` instead of always using the default.
 - The ActivityWatch URL check rejects IPv4-mapped IPv6 (`[::ffff:127.0.0.1]`) and zoned loopback addresses; numerically encoded and `localhost`-lookalike hosts stay rejected.
 
-[Unreleased]: https://github.com/JtheGunner/ticktack/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/JtheGunner/ticktack/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/JtheGunner/ticktack/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/JtheGunner/ticktack/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/JtheGunner/ticktack/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/JtheGunner/ticktack/compare/v0.4.0...v0.5.0
