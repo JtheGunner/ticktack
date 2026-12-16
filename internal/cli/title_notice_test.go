@@ -150,7 +150,7 @@ func TestTitleNoticeReturnsTheErrorOfTheNextRecorder(t *testing.T) {
 
 func TestPointToTitlePermission(t *testing.T) {
 	openCall := "open x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-	notifyCall := `osascript -e display notification "Switch on the new ticktack entry under ` +
+	notifyCall := `osascript -e display notification "Switch on the ticktack entry under ` +
 		`Privacy & Security > Accessibility." with title "ticktack"`
 	tests := []struct {
 		name      string

@@ -643,7 +643,7 @@ func TestCheckTitleHintExplainsThePerVersionPermission(t *testing.T) {
 		t.Fatal(err)
 	}
 	res := checkTitleHint(context.Background(), env.deps.Doctor)
-	for _, want := range []string{"Accessibility", "switch on the entry of the new version", "earlier versions do not count"} {
+	for _, want := range []string{"Accessibility", "switch on the ticktack entry", "listed more than once, try the newest"} {
 		if !strings.Contains(res.Hint, want) {
 			t.Errorf("hint %q lacks %q", res.Hint, want)
 		}
