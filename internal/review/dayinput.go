@@ -35,8 +35,9 @@ type DayInput struct {
 }
 
 // EventsWithCarriedContext returns the events in [from, to) preceded by the
-// context that was in effect when the range began: the last manual pin and
-// the last automatic (git, shell or scan) context event before from. It is
+// context that was in effect when the range began: the last manual pin, the
+// last automatic (git, shell or scan) context event before from and, for the
+// age limit per source, the other sources' last confirmations of it. It is
 // the single place that decides how context crosses the start of a range, so
 // status, today, explain, review, sync and auto see the same starting state.
 //

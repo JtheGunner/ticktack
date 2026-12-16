@@ -39,12 +39,21 @@ func msgExplainEventSignal(source, kind, at, repo, branch, ticket string) string
 }
 
 // msgExplainStale names the age of the context as the reason a block is only
-// a suggestion. confirmedAt is when the context was last confirmed.
-func msgExplainStale(reason, confirmedAt, maxAge string, pinned bool) string {
+// a suggestion. confirmedAt is when the context was last confirmed. source is
+// set when maxAge is the limit of that source, countedFrom when the limit
+// counts from an earlier confirmation than confirmedAt.
+func msgExplainStale(reason, confirmedAt, maxAge, source, countedFrom string, pinned bool) string {
 	if pinned {
 		return fmt.Sprintf("%s: the manual switch was set at %s and is exempt from context_max_age only on that day; confirm the ticket in review", reason, confirmedAt)
 	}
-	return fmt.Sprintf("%s: last confirmed at %s, limit %s (context_max_age); confirm the ticket in review", reason, confirmedAt, maxAge)
+	setting := "context_max_age"
+	if source != "" {
+		setting = "context_max_age_by_source." + source
+	}
+	if countedFrom != "" {
+		setting += ", counted from the confirmation at " + countedFrom
+	}
+	return fmt.Sprintf("%s: last confirmed at %s, limit %s (%s); confirm the ticket in review", reason, confirmedAt, maxAge, setting)
 }
 
 // msgExplainAppClass names the app class as the reason a block is only a

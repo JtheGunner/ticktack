@@ -40,7 +40,7 @@ type ArchiveRequest struct {
 // ledger, sync history or review state, and it refuses a day that is already
 // archived.
 //
-// The newest manual and automatic context events before the end of the day
+// The context events that CarriedContext returns for the end of the day
 // stay. The days after it derive their starting context from them (see
 // CarriedContext); deleting them would silently change those days. They are
 // not counted as deleted.

@@ -125,8 +125,11 @@ type Config struct {
 	// limit off for automatic context. A manual pin does not depend on it: it
 	// is only a suggestion from the day after it was set.
 	ContextMaxAge time.Duration
-	Rounding      time.Duration
-	DailyCap      time.Duration
+	// ContextMaxAgeBySource replaces ContextMaxAge for context confirmed by
+	// one of the ContextSources; zero turns the limit off for that source.
+	ContextMaxAgeBySource map[string]time.Duration
+	Rounding              time.Duration
+	DailyCap              time.Duration
 	// DailyCapDisabled turns the daily cap off: no warning, no acknowledgement,
 	// and no block on sync or auto.
 	DailyCapDisabled bool
@@ -177,9 +180,11 @@ type fileConfig struct {
 	IdleThreshold    string `toml:"idle_threshold"`
 	MinBlockDuration string `toml:"min_block_duration"`
 	ContextMaxAge    string `toml:"context_max_age"`
-	Rounding         string `toml:"rounding"`
-	DailyCap         string `toml:"daily_cap"`
-	DailyCapEnabled  *bool  `toml:"daily_cap_enabled"`
+
+	ContextMaxAgeBySource map[string]string `toml:"context_max_age_by_source"`
+	Rounding              string            `toml:"rounding"`
+	DailyCap              string            `toml:"daily_cap"`
+	DailyCapEnabled       *bool             `toml:"daily_cap_enabled"`
 
 	DescriptionFromCommits *bool `toml:"description_from_commits"`
 
@@ -321,6 +326,9 @@ func build(raw fileConfig) (Config, error) {
 		return Config{}, err
 	}
 	cfg.ContextMaxAge = contextMaxAge
+	if cfg.ContextMaxAgeBySource, err = parseSourceAges(raw.ContextMaxAgeBySource); err != nil {
+		return Config{}, err
+	}
 	if cfg.Rounding%time.Minute != 0 {
 		return Config{}, fmt.Errorf(msgRoundingNotMinutes, raw.Rounding)
 	}

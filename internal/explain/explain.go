@@ -101,9 +101,14 @@ type Explanation struct {
 	ConfirmedAt time.Time
 	// Pinned reports that the stale context is a manual pin from an earlier
 	// day, which does not depend on MaxAge; otherwise it outlived MaxAge.
-	Pinned   bool
-	MaxAge   time.Duration
-	Presence Presence
+	Pinned bool
+	MaxAge time.Duration
+	// MaxAgeSource names the context_max_age_by_source entry MaxAge comes
+	// from; it is empty for context_max_age. MaxAgeFrom is the confirmation
+	// MaxAge counts from when that is not the last one.
+	MaxAgeSource string
+	MaxAgeFrom   time.Time
+	Presence     Presence
 	// Folded lists the short blocks of other attributions that were folded
 	// into the block because blocks of its ticket enclose them. Their time
 	// carries the attribution the explanation names.
@@ -147,6 +152,13 @@ func Block(in Input) Explanation {
 			ex.ConfirmedAt = cd.ConfirmedAt
 			ex.Pinned = cd.ManualTicket != ""
 			ex.MaxAge = in.Config.Normalized().ContextMaxAge
+			// A pin has its own rule; no age limit is behind it.
+			if held := in.Config.StaleLimit(cd); !ex.Pinned {
+				ex.MaxAge, ex.MaxAgeSource = held.Limit, held.Source
+				if !held.ConfirmedAt.Equal(cd.ConfirmedAt) {
+					ex.MaxAgeFrom = held.ConfirmedAt
+				}
+			}
 		}
 	}
 	if !ok {

@@ -75,6 +75,16 @@ Context loses certainty with age. A branch seen at 08:00 does not vouch for the 
 
 The limit decides how sure a time is, never which ticket it gets. Short stretches are folded into or merged with their neighbours as under the default of two hours, whatever `context_max_age` is set to; the configured value then gives each stretch its tier.
 
+Sources can have their own limit. A window title seen once says less about the hours that follow in a browser than in an editor, so you may want to trust it longer or shorter than a shell prompt:
+
+```toml
+[context_max_age_by_source]
+title = "6h"
+shell = "1h"
+```
+
+The keys are `git`, `shell` and `title`; a source without an entry uses `context_max_age`, and `"0"` turns the limit off for that source. When several sources confirmed the same repository and branch, the context stays confirmed until the latest of their limits ends, so a later confirmation never shortens it. One exception: a window title hint applies only while its app is in front, so the time it vouched for does not carry past midnight. The next day starts from the other sources' confirmations until a new title is seen.
+
 ---
 
 ## 📦 Install
@@ -330,6 +340,7 @@ A complete, commented example lives in [`examples/config.toml`](examples/config.
 | `idle_threshold`     | `"3m0s"`               | A presence sample with at least this much idle time is ignored; time after the last input is never booked. |
 | `min_block_duration` | `"10m0s"`              | Shorter blocks join a same-ticket neighbour, fold into the ticket they sit between (only when the short block itself is `explicit` or `rule`; the result never has a higher tier than either side), or become one block that needs a ticket. |
 | `context_max_age`    | `"2h0m0s"`             | Context not confirmed for this long is only `suggested`. It changes the tier only, never the ticket. `"0"` turns this limit off. A pin does not depend on it: it is `suggested` from the day after it was set, also with `"0"`. |
+| `[context_max_age_by_source]` | empty | The same limit for one source (`git`, `shell`, `title`) in place of `context_max_age`. |
 | `rounding`           | `"15m0s"`              | Booked durations are rounded to a multiple of this. Must be whole minutes; `"1m"` books exact minutes. |
 | `daily_cap`          | `"10h0m0s"`            | Maximum time booked per day; above it, review must acknowledge. |
 | `daily_cap_enabled`  | `true`                 | `false` turns the daily cap off: no warning, and neither `sync` nor `auto` is blocked by it. |
@@ -356,7 +367,7 @@ By default ticktack keeps every raw event. With `retention_days = N` (N from 1 t
 > [!WARNING]
 > A cleaned day can no longer be re-derived. It is **archived and frozen**: `review`, `today`, `explain`, `sync` and `auto` refuse it with a message, because a day without events would otherwise look like a day without time and `sync` would delete the work items it booked. Overrides, the ledger, the sync history and the bookings in YouTrack stay untouched, and `undo` still reverts the last sync from the sync history. Events that arrive later for an archived day (for example from a re-scan of the git reflog) are ignored.
 
-- The newest repository, branch and pin context before the end of a cleaned day stays, because the following day starts from it. It is not counted as deleted.
+- The newest repository, branch and pin context before the end of a cleaned day stays, together with the last confirmation of that repository and branch by each other source, because the following day starts from them. These are not counted as deleted.
 - Values from 1 to 6 are allowed but leave little time to review and correct a week. Keep `retention_days` well above the time you need to review a day, because a day that is not fully booked in time simply keeps its events until it is.
 - **Retention and auto mode.** An archived day cannot be re-derived, so the trust gate judges it from what stays: its confirmations and its ledger rows. It counts towards the streak only when it has confirmations, every one was made on the day or the next, and they match the ledger rows exactly (same issue, type and minutes, nothing on either side alone). A day cleaned by retention was fully confirmed and booked, so this is the same bar as for a live day and a small `retention_days` cannot keep auto mode locked. An archived day that fails this check is skipped: it never counts and never ends the streak. A correction (reassign, discard, break, split, rule change) ends the streak at its day as before.
 - A day is kept when the cleanup cannot be sure: a day above the daily cap is cleaned only after the cap was acknowledged for exactly that total, and day boundaries are calendar days in `time_zone`, so the 23 and 25 hour days of a daylight-saving change are never cleaned early.
