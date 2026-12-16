@@ -83,7 +83,7 @@ title = "6h"
 shell = "1h"
 ```
 
-The keys are `git`, `shell` and `title`; a source without an entry uses `context_max_age`, and `"0"` turns the limit off for that source. When several sources confirmed the same repository and branch, the context stays confirmed until the latest of their limits ends, so a later confirmation never shortens it.
+The keys are `git`, `shell` and `title`; a source without an entry uses `context_max_age`, and `"0"` turns the limit off for that source. When several sources confirmed the same repository and branch, the context stays confirmed until the latest of their limits ends, so a later confirmation never shortens it. One exception: a window title hint applies only while its app is in front, so the time it vouched for does not carry past midnight. The next day starts from the other sources' confirmations until a new title is seen.
 
 ---
 
