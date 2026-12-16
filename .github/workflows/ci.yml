@@ -15,8 +15,7 @@ concurrency:
 
 # The Linux jobs (lint, test on ubuntu-latest, tidy) run on the self-hosted Linux
 # runner and the macOS jobs (lint-macos, test on macos-latest, build) on the
-# self-hosted Mac
-# when the repository variable USE_LOCAL_RUNNER is "true" and the run is trusted:
+# self-hosted Mac when the repository variable USE_LOCAL_RUNNER is "true" and the run is trusted:
 # a push, or a pull request from a branch of this repository. Fork pull requests
 # and every run with the variable unset or not "true" use GitHub-hosted
 # runners. Dependabot pull requests never run on the Mac. The runs-on
@@ -24,7 +23,8 @@ concurrency:
 # The condition only routes trusted runs; it is NOT a security boundary, because a
 # pull request can edit this file. The real protection is server-side: the
 # Actions setting that requires approval for all outside contributors, and an
-# ephemeral runner without shared volumes (see the README).
+# ephemeral Linux runner without shared volumes. The Mac runner is persistent and
+# runs on the host (see the README).
 jobs:
   lint:
     name: lint
