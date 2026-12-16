@@ -17,7 +17,7 @@ const staleReasonPrefix = "context unconfirmed for "
 // ok is false when the step never goes stale: it carries no context, or it is
 // automatic context and the age limit is off.
 func (s contextStep) staleFrom(cfg Config) (time.Time, bool) {
-	return staleFrom(cfg, s.confirmedAt, s.confirmed, s.manualTicket != "")
+	return staleFrom(cfg, s.confirmedAt, s.held, s.manualTicket != "")
 }
 
 // confirmations is the latest time each event source set or confirmed a
@@ -36,21 +36,11 @@ func (c confirmations) with(o confirmations) confirmations {
 	return out
 }
 
-// latest is the time of the last confirmation by any source, zero when there
-// is none.
-func (c confirmations) latest() time.Time {
-	var last time.Time
-	for _, at := range c {
-		last = maxTime(last, at)
-	}
-	return last
-}
-
-// keep adds the confirmations of the source s replaces when both name the
+// keep adds the sources that held the context s replaces when both name the
 // same context, so a later confirmation never shortens an earlier one.
 func (s *contextSource) keep(previous contextSource) {
 	if previous.ok && previous.signal == s.signal {
-		s.confirmed = previous.confirmed.with(s.confirmed)
+		s.held = previous.held.with(s.held)
 	}
 }
 
@@ -64,13 +54,18 @@ type AgeLimit struct {
 	ConfirmedAt time.Time
 }
 
-// expiry returns the limit under which the confirmations hold longest. ok is
-// false when one of them never expires or there is none.
-func (c Config) expiry(confirmed confirmations) (AgeLimit, bool) {
+// expiry returns the limit under which an automatic context holds longest. ok
+// is false when it never expires or was never confirmed. Without limits per
+// source it is ContextMaxAge after confirmedAt; with them every source that
+// held the context counts with its own limit.
+func (c Config) expiry(confirmedAt time.Time, held confirmations) (AgeLimit, bool) {
+	if len(c.ContextMaxAgeBySource) == 0 || len(held) == 0 {
+		return AgeLimit{Limit: c.ContextMaxAge, ConfirmedAt: confirmedAt}, c.ContextMaxAge > 0 && !confirmedAt.IsZero()
+	}
 	var best AgeLimit
 	// Sorted, so equal expiry times always name the same source.
-	for _, source := range slices.Sorted(maps.Keys(confirmed)) {
-		next := AgeLimit{Limit: c.ContextMaxAge, ConfirmedAt: confirmed[source]}
+	for _, source := range slices.Sorted(maps.Keys(held)) {
+		next := AgeLimit{Limit: c.ContextMaxAge, ConfirmedAt: held[source]}
 		if limit, ok := c.ContextMaxAgeBySource[source]; ok {
 			next.Limit, next.Source = limit, source
 		}
@@ -89,7 +84,7 @@ func (c Config) expiry(confirmed confirmations) (AgeLimit, bool) {
 // that confirmed it), a manual pin at the end of the calendar day it was set
 // on. The two are independent: a limit of zero switches off the limit for
 // automatic context only.
-func staleFrom(cfg Config, confirmedAt time.Time, confirmed confirmations, pinned bool) (time.Time, bool) {
+func staleFrom(cfg Config, confirmedAt time.Time, held confirmations, pinned bool) (time.Time, bool) {
 	cfg = cfg.withDefaults()
 	if confirmedAt.IsZero() {
 		return time.Time{}, false
@@ -98,24 +93,27 @@ func staleFrom(cfg Config, confirmedAt time.Time, confirmed confirmations, pinne
 		local := confirmedAt.In(cfg.Location)
 		return time.Date(local.Year(), local.Month(), local.Day()+1, 0, 0, 0, 0, cfg.Location), true
 	}
-	held, ok := cfg.expiry(confirmed)
+	limit, ok := cfg.expiry(confirmedAt, held)
 	if !ok {
 		return time.Time{}, false
 	}
-	return held.ConfirmedAt.Add(held.Limit), true
+	return limit.ConfirmedAt.Add(limit.Limit), true
 }
 
 // StaleFrom returns the moment from which Derive treats the context of d as
 // stale under c, and whether there is such a moment at all.
 func (c Config) StaleFrom(d ContextDecision) (time.Time, bool) {
-	return staleFrom(c, d.ConfirmedAt, d.confirmed, d.ManualTicket != "")
+	return staleFrom(c, d.ConfirmedAt, d.held, d.ManualTicket != "")
 }
 
 // StaleLimit is the age limit behind StaleFrom for the automatic context of d.
 // It is zero when that context never goes stale.
 func (c Config) StaleLimit(d ContextDecision) AgeLimit {
-	held, _ := c.withDefaults().expiry(d.confirmed)
-	return held
+	limit, ok := c.withDefaults().expiry(d.ConfirmedAt, d.held)
+	if !ok {
+		return AgeLimit{}
+	}
+	return limit
 }
 
 // StaleAttribution is the attribution of time under context that has been

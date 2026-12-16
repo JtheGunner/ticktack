@@ -100,3 +100,41 @@ func TestStaleLimitNamesTheSourceThatHoldsTheContext(t *testing.T) {
 		t.Errorf("limit = %+v, want %+v", got, want)
 	}
 }
+
+// A repository-only title hint confirms the git context while its app is in
+// front. That confirmation stays with the context when a shell prompt follows,
+// whatever app is in front by then.
+func TestDeriveTitleConfirmationOutlivesLaterEvents(t *testing.T) {
+	hint := titleEvent(10, "/r/a", "")
+	hint.App = ideApp
+	prompt := func(m float64) event.Event { return fromSource("shell", m) }
+	for _, promptApp := range []string{termApp, ideApp} {
+		t.Run(promptApp, func(t *testing.T) {
+			events := join(
+				[]event.Event{prompt(0), hint, prompt(20)},
+				front(termApp, 0, 5), front(ideApp, 5, 15), front(promptApp, 15, 241),
+			)
+			cfg := sourceLimits(map[string]time.Duration{"title": 6 * time.Hour})
+
+			assertBlocks(t, Derive(events, nil, cfg, resolver.Rules{}), []wantBlock{
+				{0, 240, "AAA-1", resolver.TierExplicit, ""},
+			})
+		})
+	}
+}
+
+// A title hint seen before the branch changed says nothing about the new one.
+func TestDeriveTitleConfirmationDoesNotReachALaterBranch(t *testing.T) {
+	hint := titleEvent(10, "/r/a", "")
+	hint.App = ideApp
+	other := ctx(20, "/r/a", "AAA-2-work")
+	other.Source = "shell"
+	events := join([]event.Event{fromSource("shell", 0), hint, other}, front(ideApp, 0, 241))
+	cfg := sourceLimits(map[string]time.Duration{"title": 6 * time.Hour, "shell": 30 * time.Minute})
+
+	assertBlocks(t, Derive(events, nil, cfg, resolver.Rules{}), []wantBlock{
+		{0, 20, "AAA-1", resolver.TierExplicit, ""},
+		{20, 50, "AAA-2", resolver.TierExplicit, ""},
+		{50, 240, "AAA-2", resolver.TierSuggested, "context unconfirmed for 30m"},
+	})
+}
