@@ -39,22 +39,49 @@ func stableBinaryPath(invoked, resolved string, sameFile func(a, b string) bool)
 	return invoked
 }
 
-// homebrewOptLink maps <prefix>/Cellar/<name>/<version>/bin/<file> to
-// <prefix>/opt/<name>/bin/<file>. It reports false for any other path.
+// homebrewOptLink maps a file in a formula's Cellar directory to the same file
+// below the formula's opt link. It knows <version>/bin/<file> and
+// <version>/<name>.app/Contents/MacOS/<file> and reports false for any other
+// path.
 func homebrewOptLink(path string) (string, bool) {
 	if !filepath.IsAbs(path) {
 		return "", false
 	}
 	sep := string(filepath.Separator)
 	parts := strings.Split(filepath.Clean(path), sep)
-	// The last five elements are Cellar, name, version, bin and the file.
 	n := len(parts)
-	if n < 5 || parts[n-5] != "Cellar" || parts[n-2] != "bin" {
+	// inside counts the elements below the version directory.
+	inside := 2
+	if n >= 4 && strings.HasSuffix(parts[n-4], ".app") && parts[n-3] == "Contents" && parts[n-2] == "MacOS" {
+		inside = 4
+	} else if n < 2 || parts[n-2] != "bin" {
 		return "", false
 	}
-	name, file := parts[n-4], parts[n-1]
-	prefix := strings.Join(parts[:n-5], sep)
-	return filepath.Join(prefix+sep, "opt", name, "bin", file), true
+	// Before those come Cellar, the formula name and the version.
+	cellar := n - inside - 3
+	if cellar < 0 || parts[cellar] != "Cellar" {
+		return "", false
+	}
+	prefix := strings.Join(parts[:cellar], sep)
+	below := filepath.Join(parts[n-inside:]...)
+	return filepath.Join(prefix+sep, "opt", parts[cellar+1], below), true
+}
+
+// bundleProgram returns the executable inside the app bundle for a program
+// that is the opt bin link of a Homebrew formula shipping that bundle. Any
+// other program is returned unchanged.
+func bundleProgram(program string, sameFile func(a, b string) bool) string {
+	bin := filepath.Dir(program)
+	formula := filepath.Dir(bin)
+	if !filepath.IsAbs(program) || filepath.Base(bin) != "bin" || filepath.Base(filepath.Dir(formula)) != "opt" {
+		return program
+	}
+	name := filepath.Base(program)
+	bundled := filepath.Join(formula, name+".app", "Contents", "MacOS", name)
+	if !sameFile(bundled, program) {
+		return program
+	}
+	return bundled
 }
 
 // sameFile reports whether both paths exist and lead to the same file once

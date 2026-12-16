@@ -91,19 +91,28 @@ func ParseUpdaterPlist(data []byte) (UpdaterParams, error) {
 }
 
 // WatchPathsFor returns the paths to watch to notice that the binary was
-// replaced. A Homebrew opt link (<prefix>/opt/<name>/bin/<file>) is switched
-// to a new Cellar directory on upgrade, so the directory holding the link and
-// the formula's Cellar directory are watched. Any other binary is watched
-// itself.
+// replaced. A binary below a Homebrew opt link (<prefix>/opt/<name>/bin/<file>
+// or <prefix>/opt/<name>/<x>.app/Contents/MacOS/<file>) is switched to a new
+// Cellar directory on upgrade, so the directory holding the link and the
+// formula's Cellar directory are watched. Any other binary is watched itself.
 func WatchPathsFor(binary string) []string {
 	sep := string(filepath.Separator)
 	parts := strings.Split(filepath.Clean(binary), sep)
-	// The last four elements are opt, name, bin and the file. Before them
-	// come at least the leading separator and one element of the prefix.
 	n := len(parts)
-	if !filepath.IsAbs(binary) || n < 6 || parts[n-4] != "opt" || parts[n-2] != "bin" {
+	// inside counts the elements below the formula's opt link.
+	inside := 0
+	switch {
+	case n >= 4 && strings.HasSuffix(parts[n-4], ".app") && parts[n-3] == "Contents" && parts[n-2] == "MacOS":
+		inside = 4
+	case n >= 2 && parts[n-2] == "bin":
+		inside = 2
+	}
+	// Before those come opt and the formula name, and before them at least
+	// the leading separator and one element of the prefix.
+	opt := n - inside - 2
+	if !filepath.IsAbs(binary) || inside == 0 || opt < 2 || parts[opt] != "opt" {
 		return []string{binary}
 	}
-	prefix := strings.Join(parts[:n-4], sep)
-	return []string{filepath.Join(prefix, "opt"), filepath.Join(prefix, "Cellar", parts[n-3])}
+	prefix := strings.Join(parts[:opt], sep)
+	return []string{filepath.Join(prefix, "opt"), filepath.Join(prefix, "Cellar", parts[opt+1])}
 }
