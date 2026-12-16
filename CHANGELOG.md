@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- ticktack ships as an app bundle, `ticktack.app`, signed with a certificate of the project; `ticktack` in the terminal stays the same. The permission for window titles now survives upgrades. **It has to be granted once more** on this upgrade. The launchd jobs move to the program in the bundle by themselves.
 - `context_max_age` decides the tier only, never the ticket. Before, a higher limit could move time between two tickets whose stretches alternate. With the default of two hours nothing changes; with another value, `"0"` included, some days now derive other tickets than before.
 
 ### Fixed
