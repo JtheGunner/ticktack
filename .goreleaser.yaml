@@ -10,7 +10,9 @@ before:
 builds:
   - id: ticktack
     main: ./cmd/ticktack
-    binary: ticktack
+    # The executable is built inside the app bundle: macOS keeps permissions
+    # across upgrades for a signed bundle, not for a bare binary.
+    binary: ticktack.app/Contents/MacOS/ticktack
     env:
       - CGO_ENABLED=0
     goos:
@@ -20,6 +22,10 @@ builds:
       - amd64
     ldflags:
       - -s -w -X github.com/JtheGunner/ticktack/internal/cli.Version={{ .Version }}
+    hooks:
+      post:
+        - cmd: scripts/bundle-app.sh "{{ .Path }}" "{{ .Version }}" "{{ .Arch }}" "{{ .IsSnapshot }}"
+          output: true
 
 archives:
   - id: ticktack
@@ -31,6 +37,12 @@ archives:
       - README.md
       - CHANGELOG.md
       - examples/config.toml
+      - src: "dist/bundle_{{ .Arch }}/Info.plist"
+        dst: ticktack.app/Contents
+        strip_parent: true
+      - src: "dist/bundle_{{ .Arch }}/CodeResources"
+        dst: ticktack.app/Contents/_CodeSignature
+        strip_parent: true
 
 checksum:
   name_template: checksums.txt
@@ -59,7 +71,8 @@ brews:
       name: homebrew-tap
       token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
     install: |
-      bin.install "ticktack"
+      prefix.install "ticktack.app"
+      bin.install_symlink prefix/"ticktack.app/Contents/MacOS/ticktack"
       generate_completions_from_executable(bin/"ticktack", "completion")
     test: |
       assert_match "ticktack", shell_output("#{bin}/ticktack version")
@@ -87,8 +100,22 @@ brews:
         agents = File.join(home, "Library/LaunchAgents")
         if !File.exist?(File.join(agents, "dev.ticktack.agent.plist"))
           text += "Run `ticktack init` to finish the setup.\n"
-        elsif !File.exist?(File.join(agents, "dev.ticktack.updater.plist"))
-          text += "Run `ticktack init` once, so that upgrades apply themselves.\n"
+        else
+          unless File.exist?(File.join(agents, "dev.ticktack.updater.plist"))
+            text += "Run `ticktack init` once, so that upgrades apply themselves.\n"
+          end
+          # Until the update job has run, the agent still names the bare binary
+          # of an older release, whose permission the app bundle does not get.
+          agent = File.join(agents, "dev.ticktack.agent.plist")
+          bundled = begin
+            File.binread(agent).include?("ticktack.app/Contents/MacOS")
+          rescue SystemCallError
+            true
+          end
+          unless bundled
+            text += "Window-title hints need the Accessibility permission once more " \
+                    "after this upgrade; later upgrades keep it.\n"
+          end
         end
         text
       end
