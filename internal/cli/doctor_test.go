@@ -635,7 +635,7 @@ func TestDoctorRunsUpdaterCheckAfterTheAgentCheck(t *testing.T) {
 	}
 }
 
-func TestCheckTitleHintExplainsThePerVersionPermission(t *testing.T) {
+func TestCheckTitleHintExplainsTheTitlePermission(t *testing.T) {
 	env := newTestEnv(t, "", "")
 	writeTitleHintConfig(t, true)
 	statusPath, _ := paths.TitleStatusPath()

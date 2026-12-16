@@ -655,7 +655,7 @@ Each build is packaged as `ticktack.app` and signed by [`scripts/bundle-app.sh`]
 
 The release contains darwin arm64 and amd64 archives (`tar.gz` with `ticktack.app`, `LICENSE`, `README.md`, `CHANGELOG.md` and `examples/config.toml`) and `checksums.txt`. GoReleaser does not generate release notes; they are maintained by hand in `CHANGELOG.md`.
 
-To release from your machine instead, check out the tagged commit with a clean working tree, export a GitHub token as `GITHUB_TOKEN` the tap token as `HOMEBREW_TAP_GITHUB_TOKEN` and `CODESIGN_IDENTITY="ticktack Local Signing"` on a Mac that holds the certificate, then run `goreleaser release --clean`. `goreleaser release --snapshot --clean` is a dry run that publishes nothing and signs ad hoc without an identity.
+To release from your machine instead, check out the tagged commit with a clean working tree, export a GitHub token as `GITHUB_TOKEN`, the tap token as `HOMEBREW_TAP_GITHUB_TOKEN` and `CODESIGN_IDENTITY="ticktack Local Signing"` on a Mac that holds the certificate, then run `goreleaser release --clean`. `goreleaser release --snapshot --clean` is a dry run that publishes nothing and signs ad hoc without an identity.
 
 ---
 

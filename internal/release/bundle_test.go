@@ -69,6 +69,11 @@ func TestBundleScriptSignsASnapshotAdHoc(t *testing.T) {
 			t.Errorf("%s = %q, %v; want %q", key, got, err, want)
 		}
 	}
+	// The permissions follow the identifier of the signature.
+	out, err := exec.Command("codesign", "--display", "--verbose", bundle).CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "Identifier=li.wuermli.ticktack\n") {
+		t.Errorf("signature = %v\n%s\nwant Identifier=li.wuermli.ticktack", err, out)
+	}
 	// The archive takes these two files from here.
 	for _, name := range []string{"Info.plist", "CodeResources"} {
 		if _, err := os.Stat(filepath.Join(dir, "dist", "bundle_arm64", name)); err != nil {
