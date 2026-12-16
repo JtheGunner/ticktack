@@ -159,13 +159,16 @@ func rewriteHook(hook rcHook) error {
 }
 
 // refreshAgentPlist renders an installed agent plist again from its own values
-// and reports whether the file changed.
+// and reports whether the file changed. A program that is the opt bin link of
+// an app bundle moves to the executable inside the bundle, which is what macOS
+// keeps the permissions for.
 func refreshAgentPlist(path string) (changed bool, err error) {
 	return rerenderPlist(path, func(data []byte) (string, error) {
 		params, err := launchd.ParseAgentPlist(data)
 		if err != nil {
 			return "", err
 		}
+		params.Binary = bundleProgram(params.Binary, sameFile)
 		return launchd.RenderAgentPlist(params)
 	})
 }
@@ -178,8 +181,8 @@ func refreshUpdaterPlist(path, binary string) error {
 		if err != nil {
 			return "", err
 		}
-		params.Binary = binary
-		params.WatchPaths = launchd.WatchPathsFor(binary)
+		params.Binary = bundleProgram(binary, sameFile)
+		params.WatchPaths = launchd.WatchPathsFor(params.Binary)
 		return launchd.RenderUpdaterPlist(params)
 	})
 	return err

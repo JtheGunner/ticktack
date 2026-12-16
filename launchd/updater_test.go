@@ -167,6 +167,10 @@ func TestWatchPathsFor(t *testing.T) {
 			"versioned formula name", "/opt/homebrew/opt/ticktack@0.3/bin/ticktack",
 			[]string{"/opt/homebrew/opt", "/opt/homebrew/Cellar/ticktack@0.3"},
 		},
+		{
+			"app bundle below the opt link", "/opt/homebrew/opt/ticktack/ticktack.app/Contents/MacOS/ticktack",
+			[]string{"/opt/homebrew/opt", "/opt/homebrew/Cellar/ticktack"},
+		},
 		{"go install", "/home/u/go/bin/ticktack", []string{"/home/u/go/bin/ticktack"}},
 		{"directly below /opt", "/opt/ticktack/bin/ticktack", []string{"/opt/ticktack/bin/ticktack"}},
 		{"opt link without bin", "/opt/homebrew/opt/ticktack/ticktack", []string{"/opt/homebrew/opt/ticktack/ticktack"}},

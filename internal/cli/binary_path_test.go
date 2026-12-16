@@ -17,6 +17,11 @@ func TestHomebrewOptLink(t *testing.T) {
 		{"intel cellar", "/usr/local/Cellar/ticktack/0.3.5/bin/ticktack", "/usr/local/opt/ticktack/bin/ticktack", true},
 		{"revisioned version", "/opt/homebrew/Cellar/ticktack/0.3.5_1/bin/ticktack", "/opt/homebrew/opt/ticktack/bin/ticktack", true},
 		{"versioned formula name", "/opt/homebrew/Cellar/ticktack@0.3/0.3.5/bin/ticktack", "/opt/homebrew/opt/ticktack@0.3/bin/ticktack", true},
+		{
+			"app bundle in the cellar", "/opt/homebrew/Cellar/ticktack/0.8.0/ticktack.app/Contents/MacOS/ticktack",
+			"/opt/homebrew/opt/ticktack/ticktack.app/Contents/MacOS/ticktack", true,
+		},
+		{"bundle layout without .app", "/opt/homebrew/Cellar/ticktack/0.8.0/ticktack/Contents/MacOS/ticktack", "", false},
 		{"homebrew bin link", "/opt/homebrew/bin/ticktack", "", false},
 		{"go install", "/Users/u/go/bin/ticktack", "", false},
 		{"cellar without bin", "/opt/homebrew/Cellar/ticktack/0.3.5/ticktack", "", false},
@@ -59,6 +64,15 @@ func TestStableBinaryPath(t *testing.T) {
 		{"cellar binary without opt link stays as invoked", cellar, cellar, nil, cellar},
 		{"plain symlink stays unresolved", "/Users/u/bin/ticktack", "/Users/u/src/ticktack/ticktack", map[string]string{"/Users/u/bin/ticktack": "/Users/u/src/ticktack/ticktack"}, "/Users/u/bin/ticktack"},
 		{"go install path is unchanged", "/Users/u/go/bin/ticktack", "/Users/u/go/bin/ticktack", nil, "/Users/u/go/bin/ticktack"},
+		{
+			"bin link resolving into a bundle maps to the opt bundle",
+			binLink, "/opt/homebrew/Cellar/ticktack/0.8.0/ticktack.app/Contents/MacOS/ticktack",
+			map[string]string{
+				binLink: "/opt/homebrew/Cellar/ticktack/0.8.0/ticktack.app/Contents/MacOS/ticktack",
+				"/opt/homebrew/opt/ticktack/ticktack.app/Contents/MacOS/ticktack": "/opt/homebrew/Cellar/ticktack/0.8.0/ticktack.app/Contents/MacOS/ticktack",
+			},
+			"/opt/homebrew/opt/ticktack/ticktack.app/Contents/MacOS/ticktack",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -110,6 +124,33 @@ func TestSameFile(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := sameFile(tt.a, tt.b); got != tt.want {
 				t.Errorf("sameFile = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestBundleProgram(t *testing.T) {
+	const (
+		binLink = "/opt/homebrew/opt/ticktack/bin/ticktack"
+		bundle  = "/opt/homebrew/opt/ticktack/ticktack.app/Contents/MacOS/ticktack"
+	)
+	tests := []struct {
+		name    string
+		program string
+		same    bool
+		want    string
+	}{
+		{"opt bin link to the bundle moves to the bundle", binLink, true, bundle},
+		{"another or no bundle keeps the program", binLink, false, binLink},
+		{"go install keeps the program", "/Users/u/go/bin/ticktack", true, "/Users/u/go/bin/ticktack"},
+		{"homebrew bin link keeps the program", "/opt/homebrew/bin/ticktack", true, "/opt/homebrew/bin/ticktack"},
+		{"bundle path stays", bundle, true, bundle},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sameFile := func(a, b string) bool { return tt.same && a == bundle && b == tt.program }
+			if got := bundleProgram(tt.program, sameFile); got != tt.want {
+				t.Errorf("bundleProgram(%q) = %q, want %q", tt.program, got, tt.want)
 			}
 		})
 	}

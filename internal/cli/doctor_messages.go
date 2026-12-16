@@ -110,7 +110,7 @@ const (
 	msgTitleConfigBad    = "skipped because the config cannot be read (see the config check)"
 	msgTitleNotChecked   = "not checked yet (the agent has not probed window titles; it does so while it runs and tracking is not paused)"
 	msgTitleDenied       = "macOS denied the agent reading window titles %s ago"
-	msgTitleDeniedFix    = "in System Settings > Privacy & Security > Accessibility, switch on the entry of the new version of ticktack (macOS lists each version separately, and entries of earlier versions do not count); allow Automation (System Events) too, or set enabled = false under [titlehint]"
+	msgTitleDeniedFix    = "in System Settings > Privacy & Security > Accessibility, switch on the ticktack entry (if it is listed more than once, try the newest); allow Automation (System Events) too, or set enabled = false under [titlehint]"
 	msgTitleReadFail     = "the agent's last window title read failed %s ago"
 	msgTitleReadFix      = "check that /usr/bin/osascript works and see the log file, or set enabled = false under [titlehint]"
 	msgTitleStale        = "the agent's last window title probe was %s ago; it may not be running"

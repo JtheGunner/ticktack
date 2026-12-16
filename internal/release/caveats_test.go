@@ -32,6 +32,11 @@ const (
 
 	finishSetup = "Run `ticktack init` to finish the setup.\n"
 	addUpdater  = "Run `ticktack init` once, so that upgrades apply themselves.\n"
+	grantAgain  = "Window-title hints need the Accessibility permission once more after " +
+		"this upgrade; later upgrades keep it.\n"
+
+	bundled = "<string>/opt/homebrew/opt/ticktack/ticktack.app/Contents/MacOS/ticktack</string>"
+	bare    = "<string>/opt/homebrew/opt/ticktack/bin/ticktack</string>"
 )
 
 func TestCaveats(t *testing.T) {
@@ -44,7 +49,7 @@ func TestCaveats(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	installed := map[string]string{agentPlist: "", updaterPlist: ""}
+	installed := map[string]string{agentPlist: bundled, updaterPlist: ""}
 	installedWith := func(name, content string) map[string]string {
 		files := maps.Clone(installed)
 		files[name] = content
@@ -59,7 +64,13 @@ func TestCaveats(t *testing.T) {
 		want       string
 	}{
 		{name: "fresh install", want: withoutAlias + finishSetup},
-		{name: "agent only", files: map[string]string{agentPlist: ""}, want: withoutAlias + addUpdater},
+		{name: "agent only", files: map[string]string{agentPlist: bundled}, want: withoutAlias + addUpdater},
+		{name: "agent of a bare binary", files: installedWith(agentPlist, bare), want: withoutAlias + grantAgain},
+		{
+			name:  "agent of a bare binary without update job",
+			files: map[string]string{agentPlist: bare},
+			want:  withoutAlias + addUpdater + grantAgain,
+		},
 		{name: "agent and update job", files: installed, want: withoutAlias},
 		{
 			name:  "alias in zshrc",

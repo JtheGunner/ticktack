@@ -103,11 +103,13 @@ go install github.com/JtheGunner/ticktack/cmd/ticktack@latest
 
 Check the install with `ticktack version`. A `go install` build reports the module version, or `dev-<revision>` when built from a checkout.
 
+A Homebrew install is an app bundle, `ticktack.app`, signed with the certificate of the project, and `ticktack` in your terminal is a link to the program inside it. A `go install` build is a bare binary.
+
 Homebrew prints a short quick start after every install and upgrade. It tells you when the launchd agent or the update job is not installed yet.
 
 `ticktack init` installs two launchd jobs: the presence agent (`dev.ticktack.agent`) and the update job (`dev.ticktack.updater`), which restarts the agent after an upgrade (see [Upgrading](#-upgrading)). It writes two things into their definitions:
 
-- **The path of the binary, in a form that survives upgrades.** A Homebrew install is referenced through its `opt` link (`<prefix>/opt/ticktack/bin/ticktack`), not the versioned Cellar directory. Any other install is referenced through the path it was started from, without following symlinks.
+- **The path of the binary, in a form that survives upgrades.** A Homebrew install is referenced through its `opt` link to the program in the bundle (`<prefix>/opt/ticktack/ticktack.app/Contents/MacOS/ticktack`), not the versioned Cellar directory. Any other install is referenced through the path it was started from, without following symlinks.
 - **The directories in use at that moment** (`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, or their defaults, and for the update job also an absolute `ZDOTDIR`). launchd does not inherit your shell environment, so this keeps the jobs on the same config file, database, pause flag and shell startup file as the CLI.
 
 Rerun `ticktack init` (it is safe to repeat) after moving the binary or changing one of those variables.
@@ -183,7 +185,7 @@ The update job runs at login, once an hour and when the install location changes
 | 🔗 | **Linking and shell completion:** Homebrew links the binary and generates the completion files itself. |
 | 🐚 | **Shell hook:** refreshed by the update job. |
 | ▶️ | **launchd agent:** restarted by the update job. |
-| 🔐 | **macOS permissions:** the keychain token stays; window titles need your permission again (below). |
+| 🔐 | **macOS permissions:** the keychain token stays, and a Homebrew install keeps the permission for window titles (below). |
 | 🧾 | **Config:** never changed. |
 | 🗄️ | **Database:** schema changes apply by themselves when ticktack opens it. Nothing to do. |
 
@@ -210,11 +212,16 @@ A refresh can be refused. The agent still starts. The refusal is written to the 
 
 ### What you have to do
 
-Window-title hints need your permission again after an upgrade, because macOS grants it to each version separately. When macOS denies the agent reading titles, it opens the Accessibility settings and shows a notification, once per version.
+For a Homebrew install, nothing: macOS ties the permission for window titles to the app bundle and its certificate, so it survives upgrades.
 
-1. In **System Settings → Privacy & Security → Accessibility**, switch on the new ticktack entry.
+It has to be granted anew once, on the first upgrade to the app bundle (from 0.7.0 or older). A `go install` build needs it after every upgrade. When macOS denies the agent reading titles, the agent opens the Accessibility settings and shows a notification, once per version.
+
+1. In **System Settings → Privacy & Security → Accessibility**, switch on the ticktack entry. If it is listed more than once, try the newest.
 2. Under **Automation**, check that System Events is still allowed.
 3. Remove the entries of earlier versions if you like.
+
+> [!IMPORTANT]
+> After going back to a release without the app bundle (0.7.0 or older), run `ticktack init`: the launchd jobs still name the program inside the bundle.
 
 > [!NOTE]
 > macOS may list the update job as `sh` under **Login Items**, because the job starts ticktack through `/bin/sh`.
@@ -476,7 +483,7 @@ All of these are **off by default** and can be enabled independently.
 |---------------------|---------------------------------------------------------------------|-----------------------------------------------------------------------|
 | 🐚 Shell hook       | Keep the hook step in `ticktack init` (zsh, bash, fish).            | The source of repository and branch context: at each prompt it records the repository root and branch. Without it, context comes from `ticktack scan`, manual pins (`ticktack switch`), window-title hints or the ActivityWatch import. Managed block in your rc file. The same block holds the optional `tt` alias, see [The `tt` alias](#the-tt-alias). |
 | 🔭 Git reflog scan  | List repositories in `repo_paths`, then run `ticktack scan`. The agent then scans at start and every 15 minutes; change this with `[scan] interval` (for example `"30m"`) or turn it off with `"0"`. | Works for repositories used without a shell prompt, such as IDE git, and fills gaps afterwards. Reads only the HEAD reflog (read-only `git`, no hooks, no writes); stores repo, branch, ticket hint from the branch name and timestamp, never commit messages or file contents. Scanning again changes nothing; the agent skips scans while capture is paused. `ticktack doctor` checks each path. |
-| 🪟 Window-title hints | `[titlehint] enabled = true`, plus `repo_roots` or a project-to-repository map. | Needs the macOS Accessibility and Automation (System Events) permissions, again after an upgrade (see [Upgrading](#-upgrading)). Titles are parsed in memory for a project hint and never stored. See [IDE projects](#ide-projects). |
+| 🪟 Window-title hints | `[titlehint] enabled = true`, plus `repo_roots` or a project-to-repository map. | Needs the macOS Accessibility and Automation (System Events) permissions; a Homebrew install keeps them across upgrades (see [Upgrading](#-upgrading)). Titles are parsed in memory for a project hint and never stored. See [IDE projects](#ide-projects). |
 | 🔌 ActivityWatch import | `[activitywatch] enabled = true`, then `ticktack import activitywatch`. | Talks only to a loopback server.                                |
 | 🤖 Auto mode        | `[auto] enabled = true`, then `ticktack auto`.                      | Guarded by the trust gate below.                                      |
 | 🛫 Autopilot        | `[auto] enabled = true` and `mode = "autopilot"`.                   | Opt-in alternative to the trust gate: the agent books completed days itself, every 30 minutes. See [Autopilot](#autopilot) below. |
@@ -640,13 +647,15 @@ For the maintainer. Releases are built by [GoReleaser](https://goreleaser.com) f
 1. Move the `Unreleased` entries in `CHANGELOG.md` under a new version heading with the date and commit.
 2. Tag the commit: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 
-Pushing a tag that matches `v*` starts [`.github/workflows/release.yml`](.github/workflows/release.yml). The workflow runs only in the `JtheGunner/ticktack` repository. It checks out the full history, sets up the Go version from `go.mod` without a build cache and runs `goreleaser release --clean`. Only the release job holds the `contents: write` permission; the workflow is read-only otherwise.
+Pushing a tag that matches `v*` starts [`.github/workflows/release.yml`](.github/workflows/release.yml). The workflow runs only in the `JtheGunner/ticktack` repository. It runs on a GitHub-hosted macOS runner, never on a self-hosted one, and imports the signing certificate into a temporary keychain that it deletes afterwards. It checks out the full history, sets up the Go version from `go.mod` without a build cache and runs `goreleaser release --clean`. Only the release job holds the `contents: write` permission; the workflow is read-only otherwise.
 
-GoReleaser first runs `go mod tidy` and `go test ./...` (the `before` hooks), so a failing test stops the release. It then builds the binaries, publishes the GitHub release and pushes the Homebrew formula. The workflow needs one repository secret, `HOMEBREW_TAP_GITHUB_TOKEN`: a token with write access to `JtheGunner/homebrew-tap`. The workflow's own `GITHUB_TOKEN` publishes the GitHub release.
+GoReleaser first runs `go mod tidy` and `go test ./...` (the `before` hooks), so a failing test stops the release. It then builds the binaries, publishes the GitHub release and pushes the Homebrew formula. The workflow needs three repository secrets: `HOMEBREW_TAP_GITHUB_TOKEN`, a token with write access to `JtheGunner/homebrew-tap`; `SIGNING_P12`, the certificate with its private key as a base64-encoded `.p12`; and `SIGNING_P12_PASSWORD`, its password. The workflow's own `GITHUB_TOKEN` publishes the GitHub release.
 
-The release contains darwin arm64 and amd64 archives (`tar.gz` with `LICENSE`, `README.md`, `CHANGELOG.md` and `examples/config.toml`) and `checksums.txt`. GoReleaser does not generate release notes; they are maintained by hand in `CHANGELOG.md`.
+Each build is packaged as `ticktack.app` and signed by [`scripts/bundle-app.sh`](scripts/bundle-app.sh), so releasing needs macOS. `CODESIGN_IDENTITY` names the certificate; anything but the release certificate stops the release before it publishes. Never change that certificate or the bundle ID `li.wuermli.ticktack`: every user would have to grant the permissions again.
 
-To release from your machine instead, check out the tagged commit with a clean working tree, export a GitHub token as `GITHUB_TOKEN` and the tap token as `HOMEBREW_TAP_GITHUB_TOKEN`, then run `goreleaser release --clean`. `goreleaser release --snapshot --clean` is a dry run that publishes nothing.
+The release contains darwin arm64 and amd64 archives (`tar.gz` with `ticktack.app`, `LICENSE`, `README.md`, `CHANGELOG.md` and `examples/config.toml`) and `checksums.txt`. GoReleaser does not generate release notes; they are maintained by hand in `CHANGELOG.md`.
+
+To release from your machine instead, check out the tagged commit with a clean working tree, export a GitHub token as `GITHUB_TOKEN`, the tap token as `HOMEBREW_TAP_GITHUB_TOKEN` and `CODESIGN_IDENTITY="ticktack Local Signing"` on a Mac that holds the certificate, then run `goreleaser release --clean`. `goreleaser release --snapshot --clean` is a dry run that publishes nothing and signs ad hoc without an identity.
 
 ---
 
