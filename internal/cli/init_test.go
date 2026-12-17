@@ -743,6 +743,7 @@ func TestInitJobFailures(t *testing.T) {
 // An upgrade renders the update job plist again from its own values; what init
 // wrote must come out of that unchanged.
 func TestInitUpdaterPlistSurvivesTheRefresh(t *testing.T) {
+	ignoreInstalledBundle(t)
 	const optBinary = "/opt/homebrew/opt/ticktack/bin/ticktack"
 	tests := []struct {
 		name   string
