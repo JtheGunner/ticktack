@@ -201,3 +201,58 @@ func TestCollectorSurvivesAStatusWriteFailure(t *testing.T) {
 		t.Errorf("logged %d times, want once per streak: %v", len(logged), logged)
 	}
 }
+
+func TestStatusFileKeepsTheTimeOfTheLastSuccessfulRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "title-status.json")
+	f := &StatusFile{Path: path, Binary: "bin-1"}
+	okAt := testNow
+	deniedAt := testNow.Add(time.Minute)
+	for _, step := range []struct {
+		state ProbeState
+		at    time.Time
+	}{{ProbeOK, okAt}, {ProbeDenied, deniedAt}} {
+		if err := f.Record(step.state, step.at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := ReadStatus(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != ProbeDenied || !got.LastOK.Equal(okAt) {
+		t.Errorf("status = %+v, want denied with last ok %s", got, okAt)
+	}
+	if !f.LastOK().Equal(okAt) {
+		t.Errorf("LastOK() = %s, want %s", f.LastOK(), okAt)
+	}
+}
+
+func TestStatusFileCarriesTheLastReadAcrossARestartOfTheSameBinary(t *testing.T) {
+	tests := []struct {
+		name   string
+		binary string
+		want   time.Time
+	}{
+		{"same binary keeps it", "bin-1", testNow},
+		{"another binary starts over", "bin-2", time.Time{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "title-status.json")
+			if err := (&StatusFile{Path: path, Binary: "bin-1"}).Record(ProbeOK, testNow); err != nil {
+				t.Fatal(err)
+			}
+			restarted := &StatusFile{Path: path, Binary: tt.binary}
+			if err := restarted.Record(ProbeDenied, testNow.Add(time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			got, err := ReadStatus(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !got.LastOK.Equal(tt.want) || !restarted.LastOK().Equal(tt.want) {
+				t.Errorf("last ok = %s / %s, want %s", got.LastOK, restarted.LastOK(), tt.want)
+			}
+		})
+	}
+}

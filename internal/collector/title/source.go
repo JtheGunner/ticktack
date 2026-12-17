@@ -6,8 +6,8 @@ import (
 	"sync"
 )
 
-// ErrPermission means the OS denied reading window titles (macOS
-// Accessibility or Automation permission missing).
+// ErrPermission means the OS denied reading window titles (the macOS
+// window-title or Automation permission is missing, for this app).
 var ErrPermission = errors.New("window title access denied")
 
 // Window is what a Source reports about the frontmost window. It exists in

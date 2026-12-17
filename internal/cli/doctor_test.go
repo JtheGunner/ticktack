@@ -643,7 +643,7 @@ func TestCheckTitleHintExplainsTheTitlePermission(t *testing.T) {
 		t.Fatal(err)
 	}
 	res := checkTitleHint(context.Background(), env.deps.Doctor)
-	for _, want := range []string{"Accessibility", "switch on the ticktack entry", "listed more than once, try the newest"} {
+	for _, want := range []string{"System & App Protection Override", "Choose Apps", "At Any Time", "before macOS 27.3", "Accessibility", "all data"} {
 		if !strings.Contains(res.Hint, want) {
 			t.Errorf("hint %q lacks %q", res.Hint, want)
 		}
@@ -826,6 +826,49 @@ func TestCheckTitleHintReportsTheAgentsLastProbe(t *testing.T) {
 			res := checkTitleHint(context.Background(), doc)
 			if res.Status != tt.wantStatus || !strings.Contains(res.Detail, tt.wantDetail) || !strings.Contains(res.Hint, tt.wantHint) {
 				t.Errorf("result = %+v, want status %v, detail %q, hint %q", res, tt.wantStatus, tt.wantDetail, tt.wantHint)
+			}
+		})
+	}
+}
+
+func TestCheckTitleHintToleratesDenialsWhenTheBinaryReadTitlesRecently(t *testing.T) {
+	now := time.Date(2026, 3, 2, 12, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name       string
+		lastOKAge  time.Duration
+		otherBin   bool
+		wantStatus checkStatus
+		wantDetail string
+	}{
+		{name: "read an hour ago", lastOKAge: time.Hour, wantStatus: statusWarn, wantDetail: "some apps"},
+		{name: "read just inside the window", lastOKAge: 23 * time.Hour, wantStatus: statusWarn, wantDetail: "some apps"},
+		{name: "read too long ago", lastOKAge: 25 * time.Hour, wantStatus: statusFail, wantDetail: "denied the agent"},
+		{name: "read by an earlier binary", lastOKAge: time.Hour, otherBin: true, wantStatus: statusFail, wantDetail: "denied the agent"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := newTestEnv(t, "", "")
+			writeTitleHintConfig(t, true)
+			doc := env.deps.Doctor
+			doc.Now = func() time.Time { return now }
+			statusPath, _ := paths.TitleStatusPath()
+			older := &title.StatusFile{Path: statusPath, Binary: "old"}
+			if err := older.Record(title.ProbeOK, now.Add(-tt.lastOKAge)); err != nil {
+				t.Fatal(err)
+			}
+			current := &title.StatusFile{Path: statusPath, Binary: "old"}
+			if tt.otherBin {
+				current.Binary = "new"
+			}
+			if err := current.Record(title.ProbeDenied, now.Add(-time.Minute)); err != nil {
+				t.Fatal(err)
+			}
+			res := checkTitleHint(context.Background(), doc)
+			if res.Status != tt.wantStatus || !strings.Contains(res.Detail, tt.wantDetail) {
+				t.Errorf("result = %+v, want status %v, detail %q", res, tt.wantStatus, tt.wantDetail)
+			}
+			if tt.wantStatus == statusWarn && !strings.Contains(res.Hint, "Choose Apps") {
+				t.Errorf("hint %q does not point to Choose Apps", res.Hint)
 			}
 		})
 	}

@@ -16,7 +16,8 @@ const callTimeout = 5 * time.Second
 // frontmostScript asks System Events for the bundle ID and the title of the
 // frontmost window. It prints the bundle ID, a line feed and the title. A
 // frontmost app without windows yields an empty title. Reading a window name
-// is what requires the Accessibility permission; System Events itself
+// is what requires the window-title permission (System & App Protection
+// Override from macOS 27.3, Accessibility before); System Events itself
 // requires the Automation permission.
 var frontmostScript = []string{
 	`tell application "System Events"`,
@@ -32,7 +33,7 @@ var frontmostScript = []string{
 //
 // It needs two macOS permissions for the process that runs it (the terminal
 // or the launchd-started ticktack binary): Automation, to control System
-// Events, and Accessibility, to read window names. The less invasive
+// Events, and the window-title permission (see above), to read window names. The less invasive
 // alternatives do not expose titles without Screen Recording permission or
 // CGO.
 type osascriptSource struct{}

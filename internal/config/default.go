@@ -67,7 +67,7 @@ func DefaultTOML(youTrackURL string) string {
 	b.WriteString("# How often the scan runs (default 15m). It runs only when repo_paths or repo_roots is set, once\n")
 	b.WriteString("# at start and then at this interval. \"0\" turns it off; otherwise the minimum is 5m.\n")
 	b.WriteString("# interval = \"15m\"\n\n")
-	b.WriteString("# Optional window-title hints (off by default). Needs the macOS Accessibility permission.\n")
+	b.WriteString("# Optional window-title hints (off by default). Needs a macOS permission (Privacy & Security > System & App Protection Override > Choose Apps; before macOS 27.3: Accessibility).\n")
 	b.WriteString("# [titlehint]\n")
 	b.WriteString("# true turns the hints on. Titles are read in memory and never stored.\n")
 	b.WriteString("# enabled = true\n\n")

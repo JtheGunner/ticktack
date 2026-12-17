@@ -697,6 +697,11 @@ func checkActivityWatch(ctx context.Context, deps doctorDeps) checkResult {
 // minutes while it runs and is not paused.
 const titleStatusStale = 15 * time.Minute
 
+// titleReadRecent is how long a successful read keeps a later denial from
+// counting as a failure: with "Choose Apps" macOS reads the chosen apps and
+// denies every other frontmost app, so denials are normal then.
+const titleReadRecent = 24 * time.Hour
+
 // checkTitleHint is skipped unless the title hint feature is enabled. When it
 // is, it reports the outcome of the last title probe of the launchd agent from
 // its status file. The check never reads a window title itself: the terminal
@@ -733,6 +738,10 @@ func checkTitleHint(_ context.Context, deps doctorDeps) checkResult {
 	case title.ProbeOK:
 		return okResult(msgCheckTitleHint, fmt.Sprintf(msgTitleOK, age))
 	case title.ProbeDenied:
+		if !status.LastOK.IsZero() && deps.Now().Sub(status.LastOK) < titleReadRecent {
+			lastOKAge := deps.Now().Sub(status.LastOK).Round(time.Second)
+			return warnResult(msgCheckTitleHint, fmt.Sprintf(msgTitleSomeDenied, age, lastOKAge), msgTitleSomeDeniedFix)
+		}
 		return failResult(msgCheckTitleHint, fmt.Sprintf(msgTitleDenied, age), msgTitleDeniedFix)
 	default:
 		return failResult(msgCheckTitleHint, fmt.Sprintf(msgTitleReadFail, age), msgTitleReadFix)

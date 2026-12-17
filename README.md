@@ -214,11 +214,12 @@ A refresh can be refused. The agent still starts. The refusal is written to the 
 
 For a Homebrew install, nothing: macOS ties the permission for window titles to the app bundle and its certificate, so it survives upgrades.
 
-It has to be granted anew once, on the first upgrade to the app bundle (from 0.7.0 or older). A `go install` build needs it after every upgrade. When macOS denies the agent reading titles, the agent opens the Accessibility settings and shows a notification, once per version.
+It has to be granted anew once, on the first upgrade to the app bundle (from 0.7.0 or older). A `go install` build needs it after every upgrade. When macOS denies the agent reading titles, and still cannot after 30 minutes, the agent opens the privacy settings and shows a notification, once per version.
 
-1. In **System Settings → Privacy & Security → Accessibility**, switch on the ticktack entry. If it is listed more than once, try the newest.
-2. Under **Automation**, check that System Events is still allowed.
-3. Remove the entries of earlier versions if you like.
+1. Open **System Settings → Privacy & Security → System & App Protection Override** (before macOS 27.3: **Accessibility**, where you switch on the ticktack entry and skip to step 3).
+2. Choose **Choose Apps**, add the apps whose titles ticktack should read (your IDEs and browser) and set each to **At Any Time**. ticktack reads only the frontmost app, so apps you leave out give no title hint; `ticktack doctor` then warns "some apps" instead of failing. **Override System Protections** also works, but gives ticktack access to all data and the whole Mac.
+3. Under **Automation**, check that System Events is still allowed (before macOS 27.3).
+4. Remove the entries of earlier versions if you like.
 
 > [!IMPORTANT]
 > After going back to a release without the app bundle (0.7.0 or older), run `ticktack init`: the launchd jobs still name the program inside the bundle.
@@ -483,7 +484,7 @@ All of these are **off by default** and can be enabled independently.
 |---------------------|---------------------------------------------------------------------|-----------------------------------------------------------------------|
 | 🐚 Shell hook       | Keep the hook step in `ticktack init` (zsh, bash, fish).            | The source of repository and branch context: at each prompt it records the repository root and branch. Without it, context comes from `ticktack scan`, manual pins (`ticktack switch`), window-title hints or the ActivityWatch import. Managed block in your rc file. The same block holds the optional `tt` alias, see [The `tt` alias](#the-tt-alias). |
 | 🔭 Git reflog scan  | List repositories in `repo_paths`, then run `ticktack scan`. The agent then scans at start and every 15 minutes; change this with `[scan] interval` (for example `"30m"`) or turn it off with `"0"`. | Works for repositories used without a shell prompt, such as IDE git, and fills gaps afterwards. Reads only the HEAD reflog (read-only `git`, no hooks, no writes); stores repo, branch, ticket hint from the branch name and timestamp, never commit messages or file contents. Scanning again changes nothing; the agent skips scans while capture is paused. `ticktack doctor` checks each path. |
-| 🪟 Window-title hints | `[titlehint] enabled = true`, plus `repo_roots` or a project-to-repository map. | Needs the macOS Accessibility and Automation (System Events) permissions; a Homebrew install keeps them across upgrades (see [Upgrading](#-upgrading)). Titles are parsed in memory for a project hint and never stored. See [IDE projects](#ide-projects). |
+| 🪟 Window-title hints | `[titlehint] enabled = true`, plus `repo_roots` or a project-to-repository map. | Needs the macOS window-title permission (System & App Protection Override, before macOS 27.3: Accessibility) and, before 27.3, Automation (System Events); a Homebrew install keeps them across upgrades (see [Upgrading](#-upgrading)). Titles are parsed in memory for a project hint and never stored. See [IDE projects](#ide-projects). |
 | 🔌 ActivityWatch import | `[activitywatch] enabled = true`, then `ticktack import activitywatch`. | Talks only to a loopback server.                                |
 | 🤖 Auto mode        | `[auto] enabled = true`, then `ticktack auto`.                      | Guarded by the trust gate below.                                      |
 | 🛫 Autopilot        | `[auto] enabled = true` and `mode = "autopilot"`.                   | Opt-in alternative to the trust gate: the agent books completed days itself, every 30 minutes. See [Autopilot](#autopilot) below. |

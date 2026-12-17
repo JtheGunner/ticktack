@@ -9,7 +9,7 @@ const (
 // Notification shown when macOS denies the agent reading window titles.
 const (
 	msgAgentTitleNoticeTitle = "ticktack"
-	msgAgentTitleNoticeBody  = "Switch on the ticktack entry under Privacy & Security > Accessibility."
+	msgAgentTitleNoticeBody  = "Allow your IDEs and browser under Privacy & Security > System & App Protection Override > Choose Apps (before macOS 27.3: Accessibility)."
 )
 
 // Help texts, results and errors of `agent restart`.

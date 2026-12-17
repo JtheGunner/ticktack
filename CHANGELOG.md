@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- On macOS 27.3 the window-title permission lives in **System & App Protection Override**. `ticktack doctor`, the notification, the Homebrew caveat and the README name that pane (before macOS 27.3: Accessibility) and recommend **Choose Apps** with your IDEs and browser, each set to **At Any Time**.
+
+### Fixed
+
+- `ticktack doctor` no longer fails the window-title check while the agent could read titles within the last 24 hours: with **Choose Apps**, macOS denies every app that is not chosen, so it warns that some apps are unreadable instead.
+- The agent no longer opens the settings for a denial that is normal with **Choose Apps**: it waits until titles stay unreadable for 30 minutes and does not do it at all for a binary that could read titles before.
+
 ## [0.8.0] - 2026-12-16
 
 ### Added

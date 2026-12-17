@@ -33,6 +33,13 @@ const statusRefresh = 5 * time.Minute
 type ProbeStatus struct {
 	State ProbeState `json:"state"`
 	At    time.Time  `json:"at"`
+	// LastOK is when this binary last read a window title; zero if it never
+	// did. It survives denials, which are normal when only chosen apps may be
+	// read.
+	LastOK time.Time `json:"lastOk,omitzero"`
+	// Binary names the binary that wrote the status; a status written by
+	// another binary gives no LastOK to this one.
+	Binary string `json:"binary,omitempty"`
 }
 
 // ErrBadStatus means the status file exists but cannot be understood.
@@ -48,19 +55,52 @@ type StatusRecorder interface {
 // few minutes.
 type StatusFile struct {
 	Path string
+	// Binary identifies the running binary (an opaque string). The permission
+	// is granted per binary, so a LastOK of another binary is dropped.
+	Binary string
 
-	mu   sync.Mutex
-	last ProbeStatus
+	mu     sync.Mutex
+	last   ProbeStatus
+	lastOK time.Time
+	loaded bool
+}
+
+// LastOK returns when this binary last read a window title, or the zero time.
+func (f *StatusFile) LastOK() time.Time {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.load()
+	return f.lastOK
+}
+
+// load picks up the LastOK an earlier run of the same binary left behind.
+// Callers hold f.mu.
+func (f *StatusFile) load() {
+	if f.loaded {
+		return
+	}
+	f.loaded = true
+	if prior, err := ReadStatus(f.Path); err == nil && prior.Binary == f.Binary {
+		f.lastOK = prior.LastOK
+	}
 }
 
 // Record implements StatusRecorder.
 func (f *StatusFile) Record(state ProbeState, at time.Time) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.load()
 	if f.last.State == state && at.Sub(f.last.At) < statusRefresh {
+		if state == ProbeOK {
+			f.lastOK = at
+		}
 		return nil
 	}
-	data, err := json.Marshal(ProbeStatus{State: state, At: at})
+	lastOK := f.lastOK
+	if state == ProbeOK {
+		lastOK = at
+	}
+	data, err := json.Marshal(ProbeStatus{State: state, At: at, LastOK: lastOK, Binary: f.Binary})
 	if err != nil {
 		return fmt.Errorf("encode title probe status: %w", err)
 	}
@@ -68,6 +108,7 @@ func (f *StatusFile) Record(state ProbeState, at time.Time) error {
 		return err
 	}
 	f.last = ProbeStatus{State: state, At: at}
+	f.lastOK = lastOK
 	return nil
 }
 
