@@ -97,6 +97,7 @@ func runAgent(cmd *cobra.Command, interval time.Duration) error {
 				Identity:   identityAtStart(os.Executable),
 				Notify:     pointToTitlePermission(runtime.GOOS, runCommand, logger.Printf),
 				Logf:       logger.Printf,
+				Grace:      titleNoticeGrace,
 			}
 		}
 		home, homeErr := os.UserHomeDir()
@@ -238,8 +239,12 @@ func newTitleCollector(cfg config.Config, source title.Source, home, pausePath, 
 	}
 	var status title.StatusRecorder
 	if statusPath != "" {
-		status = &title.StatusFile{Path: statusPath}
+		file := &title.StatusFile{Path: statusPath}
+		status = file
 		if notice != nil {
+			if id, err := notice.Identity(); err == nil {
+				file.Binary = fmt.Sprintf("%s|%d|%d", id.Path, id.Size, id.ModTime.UnixNano())
+			}
 			notice.Next = status
 			status = notice
 		}

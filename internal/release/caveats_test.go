@@ -32,8 +32,9 @@ const (
 
 	finishSetup = "Run `ticktack init` to finish the setup.\n"
 	addUpdater  = "Run `ticktack init` once, so that upgrades apply themselves.\n"
-	grantAgain  = "Window-title hints need the Accessibility permission once more after " +
-		"this upgrade; later upgrades keep it.\n"
+	grantAgain  = "Window-title hints need the macOS permission once more after this upgrade " +
+		"(Privacy & Security > System & App Protection Override; before macOS 27.3: " +
+		"Accessibility); later upgrades keep it.\n"
 
 	bundled = "<string>/opt/homebrew/opt/ticktack/ticktack.app/Contents/MacOS/ticktack</string>"
 	bare    = "<string>/opt/homebrew/opt/ticktack/bin/ticktack</string>"

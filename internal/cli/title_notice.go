@@ -12,12 +12,18 @@ import (
 	"github.com/JtheGunner/ticktack/internal/collector/title"
 )
 
-// accessibilitySettingsURL opens the Accessibility page of System Settings.
+// accessibilitySettingsURL opens the privacy pane that holds the window-title
+// grant: "System & App Protection Override" from macOS 27.3, "Accessibility"
+// before.
 const accessibilitySettingsURL = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
 
 // titleNoticeTimeout bounds each command of the notice, which runs inside the
 // title collector.
 const titleNoticeTimeout = 10 * time.Second
+
+// titleNoticeGrace is how long window titles must stay unreadable before the
+// user is pointed to the permission.
+const titleNoticeGrace = 30 * time.Minute
 
 // commandRunner runs an external command and discards its output.
 type commandRunner func(ctx context.Context, name string, args ...string) error
@@ -33,21 +39,45 @@ type titleNotice struct {
 	Identity func() (agentstate.Identity, error)
 	Notify   func() error
 	Logf     func(format string, args ...any)
+	// Grace is how long the permission must stay denied before the user is
+	// pointed to it. A short denial is normal when only chosen apps may be
+	// read and another app is in front.
+	Grace time.Duration
 
 	// handled is the binary this process already dealt with. It keeps a failed
 	// notice from being repeated on every probe.
 	handled        agentstate.Identity
 	identityFailed bool
+	deniedSince    time.Time
 }
+
+// lastOKer is implemented by a recorder that knows when this binary last read
+// a title (title.StatusFile).
+type lastOKer interface{ LastOK() time.Time }
 
 // Record implements title.StatusRecorder. It returns the error of Next; the
 // notice itself is best effort and only logs.
 func (n *titleNotice) Record(state title.ProbeState, at time.Time) error {
 	err := n.Next.Record(state, at)
-	if state == title.ProbeDenied {
-		n.pointToPermission()
+	if state != title.ProbeDenied {
+		n.deniedSince = time.Time{}
+		return err
 	}
+	if n.deniedSince.IsZero() {
+		n.deniedSince = at
+	}
+	if at.Sub(n.deniedSince) < n.Grace || n.couldRead() {
+		return err
+	}
+	n.pointToPermission()
 	return err
+}
+
+// couldRead reports whether this binary has read a title before. Then the
+// permission is granted and a denial only concerns apps that are not chosen.
+func (n *titleNotice) couldRead() bool {
+	r, ok := n.Next.(lastOKer)
+	return ok && !r.LastOK().IsZero()
 }
 
 func (n *titleNotice) pointToPermission() {
@@ -81,7 +111,7 @@ func (n *titleNotice) pointToPermission() {
 }
 
 // pointToTitlePermission returns the Notify of a titleNotice: it opens the
-// Accessibility settings and shows a notification. Only a page that cannot be
+// settings pane and shows a notification. Only a page that cannot be
 // opened is an error; a failed notification is logged, so that the page is not
 // opened again for it. It does nothing outside macOS.
 func pointToTitlePermission(goos string, run commandRunner, logf func(format string, args ...any)) func() error {
@@ -95,7 +125,7 @@ func pointToTitlePermission(goos string, run commandRunner, logf func(format str
 			return run(ctx, name, args...)
 		}
 		if err := runBounded("open", accessibilitySettingsURL); err != nil {
-			return fmt.Errorf("open the Accessibility settings: %w", err)
+			return fmt.Errorf("open the privacy settings: %w", err)
 		}
 		script := fmt.Sprintf("display notification %q with title %q", msgAgentTitleNoticeBody, msgAgentTitleNoticeTitle)
 		if err := runBounded("osascript", "-e", script); err != nil {

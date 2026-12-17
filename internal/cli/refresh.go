@@ -158,6 +158,11 @@ func rewriteHook(hook rcHook) error {
 	return err
 }
 
+// refreshSameFile decides whether an opt bin link and the app bundle next to
+// it are one file. It is a variable so that tests do not depend on a ticktack
+// that is installed on the machine that runs them.
+var refreshSameFile = sameFile
+
 // refreshAgentPlist renders an installed agent plist again from its own values
 // and reports whether the file changed. A program that is the opt bin link of
 // an app bundle moves to the executable inside the bundle, which is what macOS
@@ -168,7 +173,7 @@ func refreshAgentPlist(path string) (changed bool, err error) {
 		if err != nil {
 			return "", err
 		}
-		params.Binary = bundleProgram(params.Binary, sameFile)
+		params.Binary = bundleProgram(params.Binary, refreshSameFile)
 		return launchd.RenderAgentPlist(params)
 	})
 }
@@ -181,7 +186,7 @@ func refreshUpdaterPlist(path, binary string) error {
 		if err != nil {
 			return "", err
 		}
-		params.Binary = bundleProgram(binary, sameFile)
+		params.Binary = bundleProgram(binary, refreshSameFile)
 		params.WatchPaths = launchd.WatchPathsFor(params.Binary)
 		return launchd.RenderUpdaterPlist(params)
 	})

@@ -309,7 +309,17 @@ func TestRefreshAgentPlistCreatesNothing(t *testing.T) {
 	}
 }
 
+// ignoreInstalledBundle makes the refresh behave as on a machine without an
+// installed app bundle, whatever is installed where the tests run.
+func ignoreInstalledBundle(t *testing.T) {
+	t.Helper()
+	old := refreshSameFile
+	refreshSameFile = func(string, string) bool { return false }
+	t.Cleanup(func() { refreshSameFile = old })
+}
+
 func TestRefreshInstalled(t *testing.T) {
+	ignoreInstalledBundle(t)
 	const binary = "/opt/homebrew/opt/ticktack/bin/ticktack"
 	oldUpdater := launchd.UpdaterParams{
 		Binary: "/old/ticktack", LogPath: "/x/log", ZDotDir: "/z", ConfigHome: "/c",

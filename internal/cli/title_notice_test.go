@@ -150,8 +150,9 @@ func TestTitleNoticeReturnsTheErrorOfTheNextRecorder(t *testing.T) {
 
 func TestPointToTitlePermission(t *testing.T) {
 	openCall := "open x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-	notifyCall := `osascript -e display notification "Switch on the ticktack entry under ` +
-		`Privacy & Security > Accessibility." with title "ticktack"`
+	notifyCall := `osascript -e display notification "Allow your IDEs and browser under ` +
+		`Privacy & Security > System & App Protection Override > Choose Apps ` +
+		`(before macOS 27.3: Accessibility)." with title "ticktack"`
 	tests := []struct {
 		name      string
 		goos      string
@@ -243,5 +244,61 @@ func TestIdentityAtStartDoesNotFollowALaterUpgrade(t *testing.T) {
 	got, err := identity()
 	if err != nil || !got.Same(want) {
 		t.Fatalf("identity = %+v, %v; want %+v", got, err, want)
+	}
+}
+
+type lastOKRecorder struct {
+	fakeStatusRecorder
+	lastOK time.Time
+}
+
+func (r *lastOKRecorder) LastOK() time.Time { return r.lastOK }
+
+func TestTitleNoticeWaitsForALastingDenialAndSkipsABinaryThatCouldRead(t *testing.T) {
+	start := time.Date(2026, 3, 2, 12, 0, 0, 0, time.UTC)
+	step := func(at time.Duration, state title.ProbeState) struct {
+		at    time.Time
+		state title.ProbeState
+	} {
+		return struct {
+			at    time.Time
+			state title.ProbeState
+		}{start.Add(at), state}
+	}
+	type probe = struct {
+		at    time.Time
+		state title.ProbeState
+	}
+	tests := []struct {
+		name      string
+		lastOK    time.Time
+		probes    []probe
+		wantCalls int
+	}{
+		{"denied only briefly", time.Time{}, []probe{step(0, title.ProbeDenied), step(10*time.Minute, title.ProbeDenied)}, 0},
+		{"denied for the whole grace period", time.Time{}, []probe{step(0, title.ProbeDenied), step(31*time.Minute, title.ProbeDenied)}, 1},
+		{"a read in between restarts the wait", time.Time{}, []probe{step(0, title.ProbeDenied), step(20*time.Minute, title.ProbeOK), step(40*time.Minute, title.ProbeDenied), step(60*time.Minute, title.ProbeDenied)}, 0},
+		{"binary that could read before is never pointed to settings", start.Add(-time.Hour), []probe{step(0, title.ProbeDenied), step(2*time.Hour, title.ProbeDenied)}, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			calls := 0
+			notice := &titleNotice{
+				Next:       &lastOKRecorder{lastOK: tt.lastOK},
+				NoticePath: filepath.Join(t.TempDir(), "title-notice.json"),
+				Identity:   func() (agentstate.Identity, error) { return noticeIdentity(1), nil },
+				Notify:     func() error { calls++; return nil },
+				Logf:       func(string, ...any) {},
+				Grace:      30 * time.Minute,
+			}
+			for _, p := range tt.probes {
+				if err := notice.Record(p.state, p.at); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if calls != tt.wantCalls {
+				t.Errorf("notify calls = %d, want %d", calls, tt.wantCalls)
+			}
+		})
 	}
 }
