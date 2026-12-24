@@ -607,32 +607,9 @@ Tests are table-driven and the YouTrack client is tested against an `httptest` s
 
 Register `lint`, `test (macos-latest)`, `test (ubuntu-latest)`, `build` and `tidy` as required status checks when protecting `main`. `make test-race` runs the race tests locally.
 
-#### Optional self-hosted runners
+#### GitHub-hosted runners only
 
-All CI jobs can run on self-hosted runners instead of GitHub-hosted ones: `test (macos-latest)` on a Mac, every other job on a Linux runner (`lint-macos` and `build` compile for macOS with `GOOS=darwin`). By default they do not. The maintainer opts in with the repository variable `USE_LOCAL_RUNNER` (Settings → Secrets and variables → Actions → Variables):
-
-| Situation | Linux jobs | `test (macos-latest)` |
-|-----------|------------|------------|
-| `USE_LOCAL_RUNNER` is unset or not `true` | `ubuntu-latest` | `macos-latest` |
-| `USE_LOCAL_RUNNER=true`, push to `main` or pull request from a branch of this repository | self-hosted: `self-hosted`, `local`, `docker`, `debian` | self-hosted: `self-hosted`, `macOS`, `ARM64` |
-| `USE_LOCAL_RUNNER=true`, pull request from a fork | `ubuntu-latest` | `macos-latest` |
-| `USE_LOCAL_RUNNER=true`, pull request from Dependabot | self-hosted Linux | `macos-latest` |
-
-`docs-drift` and the release workflow always use GitHub-hosted runners; the release workflow holds the `HOMEBREW_TAP_GITHUB_TOKEN` secret. If a self-hosted runner is offline, set the variable to `false`, otherwise the jobs wait for it. This moves the jobs of both runners to GitHub.
-
-The Linux runner needs Go build tools (`gcc` for `go test -race`) and no Docker. On it, the `test` job puts the temporary test files into `/dev/shm`, because most tests write SQLite databases and a slow disk makes them many times slower. It needs 32 MB free there, otherwise the job warns and uses the disk. Packages whose tests run scripts from a temporary directory stay on disk, because `/dev/shm` is usually mounted `noexec`.
-
-The Mac runner needs the Xcode Command Line Tools. Its job does not use the Actions cache: point `GOPATH`, `GOMODCACHE` and `GOCACHE` in the runner's `.env` file to directories of its own, so jobs stay out of your personal caches.
-
-> [!WARNING]
-> A job on a self-hosted runner runs the repository's code on that machine, and this repository is public. The condition in `ci.yml` only routes trusted runs to the runner; it is **not** a security boundary, because a pull request can change the workflow file itself. The protection is server-side:
->
-> - Keep the Actions setting *Require approval for all outside collaborators* (Settings → Actions → General).
-> - Register the Linux runner as ephemeral and recreate its container for every job. Do not share caches or volumes (`GOCACHE`, `GOPATH`, the work directory) between jobs, so a pull request cannot leave anything behind for a later run on `main`.
-> - The Mac runner is **not** ephemeral: it runs directly on the machine as its user and keeps its caches and work directory. A job can read that user's files and can leave something behind for a later run. Accept this only if everyone who can push a branch is trusted with that machine.
-> - Do not mount the Docker socket into a runner that does not need it: access to the socket is root-equivalent on the host. The jobs here need no Docker.
-> - Register the Linux runner with a fine-grained personal access token limited to this repository, with only the *Administration: read and write* permission that runner registration needs. The token belongs to the runner's own setup outside this repository: it is not a repository secret and no job receives it. Rotate it if it ever reaches a job or a log.
-> - Consider `CODEOWNERS` for `.github/workflows` so a change to the workflows needs the maintainer's review.
+Every job in every workflow runs on a GitHub-hosted runner. This repository is public, so anyone can open a pull request, and a pull request can change the workflow files themselves. A self-hosted runner would run that code on the maintainer's machine; a GitHub-hosted runner is discarded after each job.
 
 [`.github/workflows/docs-drift.yml`](.github/workflows/docs-drift.yml) also runs on every pull request. It uses [doc-drift-checker](https://github.com/JtheGunner/doc-drift-checker) to flag README sections whose code changed while the section did not, and reports them as annotations. It never fails the build, so its `docs-drift` job is advisory and not a required check. Configuration lives in [`.docdrift.yaml`](.docdrift.yaml). To run it locally against `main`:
 

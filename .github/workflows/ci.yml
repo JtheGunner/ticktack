@@ -13,22 +13,10 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# Jobs that need no macOS (lint, lint-macos, test on ubuntu-latest, build, tidy)
-# run on the self-hosted Linux runner and test on macos-latest on the self-hosted
-# Mac when the repository variable USE_LOCAL_RUNNER is "true" and the run is trusted:
-# a push, or a pull request from a branch of this repository. Fork pull requests
-# and every run with the variable unset or not "true" use GitHub-hosted
-# runners. Dependabot pull requests never run on the Mac. The runs-on
-# expression is repeated per job because workflow YAML has no shared variables.
-# The condition only routes trusted runs; it is NOT a security boundary, because a
-# pull request can edit this file. The real protection is server-side: the
-# Actions setting that requires approval for all outside contributors, and an
-# ephemeral Linux runner without shared volumes. The Mac runner is persistent and
-# runs on the host (see the README).
 jobs:
   lint:
     name: lint
-    runs-on: ${{ (vars.USE_LOCAL_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","local","docker","debian"]') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -47,7 +35,7 @@ jobs:
   # does that on Linux; the build job cross-compiles the same way.
   lint-macos:
     name: lint-macos
-    runs-on: ${{ (vars.USE_LOCAL_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","local","docker","debian"]') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -67,7 +55,7 @@ jobs:
 
   test:
     name: test (${{ matrix.os }})
-    runs-on: ${{ (matrix.os == 'ubuntu-latest' && vars.USE_LOCAL_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","local","docker","debian"]') || (matrix.os == 'macos-latest' && vars.USE_LOCAL_RUNNER == 'true' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'))) && fromJSON('["self-hosted","macOS","ARM64"]') || matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -82,52 +70,15 @@ jobs:
       - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
         with:
           go-version-file: go.mod
-          cache: ${{ runner.environment == 'github-hosted' || runner.os != 'macOS' }}
-      # The disk of the self-hosted runner is slow to sync, and most tests write
-      # SQLite databases into t.TempDir(). -exec moves the temporary directories
-      # of the test binaries into memory. Builds stay on disk, because /dev/shm
-      # is small and usually mounted noexec. For the same reason, packages whose
-      # tests run scripts from a temporary directory stay on disk: add any new
-      # one to the list below, or its tests are skipped or weakened.
-      - name: Keep test files in memory
-        if: runner.environment == 'self-hosted' && runner.os == 'Linux'
-        shell: bash
-        run: |
-          df -h /dev/shm || true
-          free_kb=$(df -Pk /dev/shm 2>/dev/null | awk 'NR==2 {print $4}') || free_kb=0
-          if [ "${free_kb:-0}" -lt 32768 ] || ! dir=$(mktemp -d /dev/shm/ticktack.XXXXXX); then
-            echo "::warning::/dev/shm is missing or too small, test files stay on disk"
-            exit 0
-          fi
-          wrapper=$RUNNER_TEMP/test-in-memory
-          cat > "$wrapper" <<EOF
-          #!/bin/sh
-          # go test runs each test binary in its package directory.
-          case "\$(pwd)" in
-            */internal/collector/git | */internal/shellhook) exec "\$@" ;;
-          esac
-          TMPDIR=$dir GOTMPDIR=$dir exec "\$@"
-          EOF
-          chmod +x "$wrapper"
-          {
-            echo "TEST_MEMORY_DIR=$dir"
-            echo "GOFLAGS=-exec=$wrapper"
-          } >> "$GITHUB_ENV"
+          cache: true
       # The e2e test sits behind the "e2e" build tag and is never selected here.
       - run: make test
       # The race detector needs cgo, so this step runs with the default CGO setting.
       - run: go test -race ./...
-      - name: Remove test files from memory
-        if: always() && runner.environment == 'self-hosted'
-        shell: bash
-        run: |
-          if [ -n "${TEST_MEMORY_DIR:-}" ]; then
-            rm -rf "$TEST_MEMORY_DIR"
-          fi
 
   build:
     name: build
-    runs-on: ${{ (vars.USE_LOCAL_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","local","docker","debian"]') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -144,7 +95,7 @@ jobs:
 
   tidy:
     name: tidy
-    runs-on: ${{ (vars.USE_LOCAL_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","local","docker","debian"]') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
